@@ -1,4 +1,4 @@
-import { requestGuarded, runStreamGuarded } from "../rpc/client.ts";
+import { answerSecretInTailnetSession, requestGuarded, runStreamGuarded } from "../rpc/client.ts";
 import { EnvironmentSupervisor } from "../connection/supervisor.ts";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Option from "effect/Option";
@@ -18,6 +18,7 @@ import {
   AuthSettingsWriteScope,
   AuthSourceControlWriteScope,
   ThreadId,
+  TurnItemId,
   EnvironmentId,
   ORCHESTRATION_V2_WS_METHODS,
   ScheduledTaskId,
@@ -227,6 +228,7 @@ describe("command permissions", () => {
 
   it.effect.each([
     WS_METHODS.scheduledTasksDelete,
+    WS_METHODS.secretsAnswerRequest,
     ORCHESTRATION_V2_WS_METHODS.stopWorkflow,
     WS_METHODS.workflowsAnswer,
     WS_METHODS.workflowsResume,
@@ -595,6 +597,33 @@ it.effect("honors exact empty permissions and preserves legacy parent grants", (
     expect(registry.get(git.permissionAtom(env))).toBe(true);
     yield* git.authorize(registry, env);
   }),
+);
+
+it.effect.each([
+  [undefined, "SecretRequestError"],
+  ["local", "SecretRequestError"],
+  ["unavailable", "SecretRequestError"],
+  ["tailscale", "EnvironmentAuthorizationError"],
+] as const)(
+  "withholds secret payload on socket %s without an authorized secure command",
+  ([route, tag]) =>
+    Effect.gen(function* () {
+      let writes = 0;
+      const session = {
+        initialConfig: Effect.succeed({ secretRequestSecureRoute: route }),
+        client: { [WS_METHODS.secretsAnswerRequest]: () => Effect.sync(() => void writes++) },
+      } as unknown as RpcSession;
+      const supervisor = {
+        target: { environmentId: env, label: "target" },
+      } as unknown as EnvironmentSupervisor["Service"];
+      const error = yield* answerSecretInTailnetSession(session, {
+        threadId: ThreadId.make("test"),
+        turnItemId: TurnItemId.make("test-key"),
+        answer: { type: "save", secret: "dummy" },
+      }).pipe(Effect.provideService(EnvironmentSupervisor, supervisor), Effect.flip);
+      expect(error._tag).toBe(tag);
+      expect(writes).toBe(0);
+    }),
 );
 
 it.effect("rejects protected unary and streamed RPCs outside a guarded command", () =>

@@ -120,6 +120,25 @@ export function routeKeepsItsHost(route: ConnectionRoute): boolean {
   return connectionRouteKind(route) === "loopback";
 }
 
+/** A TLS certificate authenticates the saved Tailnet host even when the phone changes networks. */
+export function isTailscaleHttpsRoute(route: ConnectionRoute): boolean {
+  const profile = Option.getOrNull(route.profile);
+  if (route.target._tag !== "BearerConnectionTarget" || profile?._tag !== "BearerConnectionProfile")
+    return false;
+  try {
+    const http = new URL(profile.httpBaseUrl);
+    const ws = new URL(profile.wsBaseUrl);
+    return (
+      http.protocol === "https:" &&
+      ws.protocol === "wss:" &&
+      http.hostname.endsWith(".ts.net") &&
+      http.host === ws.host
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** A loopback or LAN host answers within a few seconds or is not there. */
 export function isNearbyAddress(httpBaseUrl: string): boolean {
   try {

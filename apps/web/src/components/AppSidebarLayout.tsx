@@ -308,6 +308,9 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
       if (!/^\/settings(\/|$)/.test(router.state.location.pathname))
         void router.navigate({ to: "/settings" });
     }),
+    registerMenuAction("open-automations", () => {
+      void router.navigate({ to: "/bots/automations" });
+    }),
   ];
   return () => {
     for (const dispose of disposers) dispose();

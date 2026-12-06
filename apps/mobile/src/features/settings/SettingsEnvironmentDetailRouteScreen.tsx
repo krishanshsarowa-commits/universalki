@@ -43,6 +43,8 @@ import {
   supportsEnvironmentUpdate,
 } from "./environment-maintenance";
 import { environmentReleaseCheckAtom, releaseCheckValue } from "./environmentUpdateCheck";
+import { canCheckEnvironmentReleases, desktopUpdateHint } from "../../universal/releaseInfo";
+import { APP_NAME, isUniversalKiBuild } from "../../universal/universalBuild";
 
 export function SettingsEnvironmentDetailRouteScreen({
   route,
@@ -106,6 +108,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
   const supportUrl = managedPolicy?.supportUrl;
   // The server refuses checks and installs; say so instead of offering them.
   const updatesDenial = managedUpdatesDenial(managedPolicy, messages);
+  const allowReleaseCheck = canCheckEnvironmentReleases(isUniversalKiBuild);
 
   async function run(label: string, action: () => Promise<void>) {
     if (pendingRef.current) return;
@@ -137,11 +140,11 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
       capabilities.serverSelfUpdate === "desktop-managed"
         ? gt(
             "Install {product} {version}. The desktop app will close and relaunch. Running threads may be interrupted.",
-            { product: "T3 Code", version: targetVersion },
+            { product: APP_NAME, version: targetVersion },
           )
         : gt(
             "Install {product} {version}. The server will restart and reconnect. Running threads may be interrupted.",
-            { product: "T3 Code", version: targetVersion },
+            { product: APP_NAME, version: targetVersion },
           ),
       [
         { text: gt("Cancel"), style: "cancel" },
@@ -200,7 +203,11 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
       >
         {!environment ? (
           <Text className="text-base text-foreground-muted">
-            <T>This environment is no longer saved on this device.</T>
+            {isUniversalKiBuild ? (
+              <T>This PC is no longer saved on this phone.</T>
+            ) : (
+              <T>This environment is no longer saved on this device.</T>
+            )}
           </Text>
         ) : (
           <>
@@ -254,7 +261,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
             {notice ? <Text className="px-2 text-sm text-foreground-muted">{notice}</Text> : null}
             {config && !outdated ? (
               <>
-                <SettingsSection title="T3 Code">
+                <SettingsSection title={APP_NAME}>
                   <View className="gap-1 p-4">
                     <Text className="text-base text-foreground">
                       <T>
@@ -282,7 +289,12 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                         {serverUpdateFailureText(updateState, messages)}
                       </Text>
                     ) : null}
-                    {checkedRelease && !updatesDenial ? (
+                    {!allowReleaseCheck && !updatesDenial ? (
+                      <Text className="text-sm text-foreground-muted">
+                        {desktopUpdateHint(APP_NAME)}
+                      </Text>
+                    ) : null}
+                    {allowReleaseCheck && checkedRelease && !updatesDenial ? (
                       <Text className="text-sm text-foreground-muted">
                         {checkedRelease.targetVersion
                           ? gt("Version {version} is available.", {
@@ -291,14 +303,15 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                           : gt("You are up to date.")}
                       </Text>
                     ) : null}
-                    {checkedRelease?.targetVersion &&
+                    {allowReleaseCheck &&
+                    checkedRelease?.targetVersion &&
                     !updatesDenial &&
                     !supportsEnvironmentUpdate(config.environment.capabilities) ? (
                       <Text className="text-sm text-foreground-muted">
                         {capabilities?.serverSelfUpdate === "desktop-managed"
                           ? gt("Update the desktop app on this machine.")
                           : gt("Update and restart {product} on this machine.", {
-                              product: "T3 Code",
+                              product: APP_NAME,
                             })}
                       </Text>
                     ) : null}
@@ -312,7 +325,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                       onPress={() => void tryOpenExternalUrl(supportUrl)}
                     />
                   ) : null}
-                  {updatesDenial ? null : (
+                  {!allowReleaseCheck || updatesDenial ? null : (
                     <SettingsActionRow
                       icon="arrow.clockwise"
                       label={gt("Check for updates")}
@@ -329,7 +342,8 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                       }}
                     />
                   )}
-                  {checkedRelease?.targetVersion &&
+                  {allowReleaseCheck &&
+                  checkedRelease?.targetVersion &&
                   !updatesDenial &&
                   supportsEnvironmentUpdate(config.environment.capabilities) ? (
                     <SettingsActionRow
@@ -439,6 +453,19 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                     ))}
                 </SettingsSection>
               </>
+            ) : null}
+            {isUniversalKiBuild ? (
+              // T3's own remove is an unlabelled icon inside the expanded row above.
+              <SettingsSection title={gt("This phone")}>
+                <SettingsActionRow
+                  label={gt("Remove this PC")}
+                  description={gt(
+                    "Removes it from this phone only. To use it again, pair with a new code from the PC.",
+                  )}
+                  tone="danger"
+                  onPress={() => connections.onRemoveEnvironmentPress(environmentId)}
+                />
+              </SettingsSection>
             ) : null}
           </>
         )}

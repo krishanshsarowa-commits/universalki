@@ -38,6 +38,7 @@ import { orchestrationEnvironment } from "./orchestration";
 import { environmentProjects } from "./projects";
 import { environmentServerConfigsAtom, serverEnvironment } from "./server";
 import { environmentThreadDetails, environmentThreadShells } from "./threads";
+import { onlyBuildProjects, onlyBuildThreads } from "../universal/buildOnly";
 
 const EMPTY_PROJECT_ATOM = Atom.make<EnvironmentProject | null>(null).pipe(
   Atom.withLabel("mobile-project:empty"),
@@ -193,8 +194,19 @@ export function waitForProject(
   });
 }
 
+// UniversalKi: Build's lists leave out bots' and Chat's projects (see universal/buildOnly).
+const buildProjectsAtom = Atom.make((get) =>
+  onlyBuildProjects(get(environmentProjects.projectsAtom)),
+).pipe(Atom.withLabel("mobile-build-projects"));
+const buildVisibleThreadShellsAtom = Atom.make((get) =>
+  onlyBuildThreads(get(environmentThreadShells.visibleThreadShellsAtom)),
+).pipe(Atom.withLabel("mobile-build-visible-thread-shells"));
+const buildNavigationThreadShellsAtom = Atom.make((get) =>
+  onlyBuildThreads(get(environmentThreadShells.navigationThreadShellsAtom)),
+).pipe(Atom.withLabel("mobile-build-navigation-thread-shells"));
+
 export function useProjects(): ReadonlyArray<EnvironmentProject> {
-  return useAtomValue(environmentProjects.projectsAtom);
+  return useAtomValue(buildProjectsAtom);
 }
 
 export function useThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
@@ -203,7 +215,7 @@ export function useThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
 
 /** Thread shells minus those the tag filter hides, for lists that show threads to the user. */
 export function useVisibleThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
-  return useAtomValue(environmentThreadShells.visibleThreadShellsAtom);
+  return useAtomValue(buildVisibleThreadShellsAtom);
 }
 
 /** Tasks linked environments run for a listed thread, by thread key; lists show them under it. */
@@ -212,7 +224,7 @@ export function useDelegatedUnderParent(): ReadonlySet<string> {
 }
 
 export function useNavigationThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
-  return useAtomValue(environmentThreadShells.navigationThreadShellsAtom);
+  return useAtomValue(buildNavigationThreadShellsAtom);
 }
 
 export function useProject(ref: ScopedProjectRef | null): EnvironmentProject | null {

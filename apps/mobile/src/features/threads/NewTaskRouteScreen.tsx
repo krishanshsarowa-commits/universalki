@@ -47,6 +47,7 @@ import {
   resolveNewTaskScratchOption,
 } from "./new-task-project-selection";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import { PAIR_PC_LABEL } from "../../universal/universalBuild";
 
 type NewTaskRouteParams = {
   readonly incomingShareId?: string | string[];
@@ -469,9 +470,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                   <View>
                     <Button
                       label={
-                        catalogState.hasReadyEnvironment
-                          ? gt("Add new project")
-                          : gt("Add environment")
+                        catalogState.hasReadyEnvironment ? gt("Add new project") : PAIR_PC_LABEL
                       }
                       tone="primary"
                       onPress={() =>

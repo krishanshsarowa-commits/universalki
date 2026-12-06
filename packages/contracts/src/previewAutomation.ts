@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import { EnvironmentId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { EnvironmentId, SecretRef, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import {
   PREVIEW_VIEWPORT_MAX_AREA,
   PreviewRenderedViewportSize,
@@ -10,7 +10,16 @@ import {
   PreviewViewportSize,
 } from "./preview.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
-import { BrowserProfileId } from "./browserProfile.ts";
+import { BrowserProfileId, INCOGNITO_BROWSER_PROFILE_ID } from "./browserProfile.ts";
+import { OptionalTimeoutMs, PreviewAutomationTabTargetFields } from "./previewAutomationFields.ts";
+import {
+  PreviewAutomationConsoleEntry,
+  PreviewAutomationDownloadEntry,
+  PreviewAutomationNetworkEntry,
+  PreviewAutomationProfile,
+} from "./previewAutomationExtensions.ts";
+
+export * from "./previewAutomationExtensions.ts";
 
 const BoundedUrl = Schema.String.check(Schema.isTrimmed())
   .check(Schema.isNonEmpty())
@@ -18,9 +27,6 @@ const BoundedUrl = Schema.String.check(Schema.isTrimmed())
 const URL_GUIDANCE = "Absolute http(s) URL, or a bare host (https; http for loopback).";
 const PROFILE_GUIDANCE =
   "Profile id or name from preview_status, for a new tab. Default: the user's. A tab keeps its profile.";
-const OptionalTimeoutMs = Schema.optional(
-  Schema.Int.check(Schema.isGreaterThan(0)).check(Schema.isLessThanOrEqualTo(60_000)),
-).annotate({ description: "Default 15000." });
 
 export const PREVIEW_AUTOMATION_V1_OPERATIONS = [
   "status",
@@ -51,25 +57,25 @@ export const PREVIEW_AUTOMATION_SERVER_OPERATIONS = [
   "hover",
   "select",
   "drag",
+  "profileCreate",
+  "profileRename",
+  "profileDelete",
+  "back",
+  "forward",
+  "reload",
+  "downloads",
+  "consoleLogs",
+  "networkLogs",
+  "workflowStart",
+  "workflowStop",
 ] as const;
 export const PreviewAutomationOperation = Schema.Literals(PREVIEW_AUTOMATION_SERVER_OPERATIONS);
 export type PreviewAutomationOperation = typeof PreviewAutomationOperation.Type;
-
-const PreviewAutomationTabTargetFields = {
-  tabId: Schema.optional(PreviewTabId),
-};
 
 export const PreviewAutomationTabTargetInput = Schema.Struct(PreviewAutomationTabTargetFields);
 export type PreviewAutomationTabTargetInput = typeof PreviewAutomationTabTargetInput.Type;
 
 export const PreviewAutomationTabOwner = Schema.Literals(["agent", "human", "unclaimed"]);
-
-export const PreviewAutomationProfile = Schema.Struct({
-  id: BrowserProfileId,
-  name: Schema.String,
-  incognito: Schema.optional(Schema.Boolean),
-});
-export type PreviewAutomationProfile = typeof PreviewAutomationProfile.Type;
 
 const VISIBLE_DESCRIPTION =
   "True while a client shows this tab: a streamed live view, or the desktop app's own browser panel.";
@@ -111,17 +117,7 @@ export const PreviewAutomationStatus = Schema.Struct({
   fileChooser: Schema.optional(
     Schema.NullOr(Schema.Struct({ multiple: Schema.Boolean, accept: Schema.String })),
   ),
-  downloads: Schema.optional(
-    Schema.Array(
-      Schema.Struct({
-        fileName: Schema.String,
-        path: Schema.String,
-        sizeBytes: Schema.Number,
-        url: Schema.String,
-        completedAt: Schema.String,
-      }),
-    ),
-  ),
+  downloads: Schema.optional(Schema.Array(PreviewAutomationDownloadEntry)),
   /** Server hosts: all thread tabs are readable; actions require ownedByCaller or an unclaimed tab without human control. */
   tabs: Schema.optional(
     Schema.Array(
@@ -171,12 +167,29 @@ export const PreviewAutomationOpenInput = Schema.Struct({
   profileId: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(64))).annotate({
     description: PROFILE_GUIDANCE,
   }),
-}).check(
-  Schema.makeFilter(
-    (input) =>
-      !(input.tabId !== undefined && input.reuseExistingTab === false) ||
-      "tabId cannot be combined with reuseExistingTab=false.",
+  ephemeral: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "Open a new throwaway private tab isolated from every other tab (cookies/storage discard on close). Implies reuseExistingTab=false.",
+    }),
   ),
+}).check(
+  Schema.makeFilter((input) => {
+    if (input.tabId !== undefined && input.reuseExistingTab === false) {
+      return "tabId cannot be combined with reuseExistingTab=false.";
+    }
+    if (input.ephemeral === true && input.tabId !== undefined) {
+      return "ephemeral cannot be combined with tabId because it always opens a new tab.";
+    }
+    if (
+      input.ephemeral === true &&
+      input.profileId !== undefined &&
+      input.profileId !== INCOGNITO_BROWSER_PROFILE_ID
+    ) {
+      return "ephemeral cannot be combined with a persistent profileId.";
+    }
+    return true;
+  }),
 );
 export type PreviewAutomationOpenInput = typeof PreviewAutomationOpenInput.Type;
 
@@ -384,7 +397,8 @@ export type PreviewAutomationUploadInput = typeof PreviewAutomationUploadInput.T
 
 export const PreviewAutomationTypeInput = Schema.Struct({
   ...PreviewAutomationTabTargetFields,
-  text: Schema.String,
+  text: Schema.optional(Schema.String),
+  secretRef: Schema.optional(SecretRef),
   selector: Schema.optional(LegacySelector),
   locator: Schema.optional(Locator),
   clear: Schema.optional(
@@ -394,11 +408,17 @@ export const PreviewAutomationTypeInput = Schema.Struct({
   ),
   timeoutMs: OptionalTimeoutMs,
 }).check(
-  Schema.makeFilter(
-    (input) =>
-      !(input.selector !== undefined && input.locator !== undefined) ||
-      "Provide at most one of selector or locator.",
-  ),
+  Schema.makeFilter((input) => {
+    if (input.selector !== undefined && input.locator !== undefined)
+      return "Provide at most one of selector or locator.";
+    if ((input.text === undefined) === (input.secretRef === undefined))
+      return "Provide exactly one of text or secretRef.";
+    return (
+      input.secretRef === undefined ||
+      input.locator !== undefined ||
+      "Provide a password-field locator with secretRef."
+    );
+  }),
 );
 export type PreviewAutomationTypeInput = typeof PreviewAutomationTypeInput.Type;
 
@@ -458,6 +478,7 @@ export const PreviewAutomationActInput = Schema.Struct({
   button: Schema.optional(Schema.Literals(["left", "right", "middle"])),
   clickCount: Schema.optional(Schema.Int),
   text: Schema.optional(Schema.String),
+  secretRef: Schema.optional(SecretRef),
   clear: Schema.optional(Schema.Boolean),
   values: Schema.optional(Schema.Array(Schema.String)),
   source: Schema.optional(Locator),
@@ -504,24 +525,6 @@ export const PreviewAutomationWaitForInput = Schema.Struct({
   }),
 );
 export type PreviewAutomationWaitForInput = typeof PreviewAutomationWaitForInput.Type;
-
-export const PreviewAutomationConsoleEntry = Schema.Struct({
-  level: Schema.String,
-  text: Schema.String,
-  timestamp: Schema.String,
-  source: Schema.optional(Schema.String),
-});
-export type PreviewAutomationConsoleEntry = typeof PreviewAutomationConsoleEntry.Type;
-
-export const PreviewAutomationNetworkEntry = Schema.Struct({
-  url: Schema.String,
-  method: Schema.String,
-  status: Schema.NullOr(Schema.Number),
-  failed: Schema.Boolean,
-  errorText: Schema.optional(Schema.String),
-  timestamp: Schema.String,
-});
-export type PreviewAutomationNetworkEntry = typeof PreviewAutomationNetworkEntry.Type;
 
 export const PreviewAutomationActionEvent = Schema.Struct({
   id: Schema.String,

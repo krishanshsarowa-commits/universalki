@@ -738,3 +738,21 @@ export function ComposerPickerFooter(props: {
     </div>
   );
 }
+
+/** Speed/Ultracode footer for standalone UniversalKi pickers where permissions live elsewhere. */
+export function UniversalModelPickerFooter(props: { traits: TraitsSelectionInput | null }) {
+  if (!props.traits) return null;
+  const visibility = getTraitsSectionVisibility(props.traits);
+  if (visibility.modelIsUnavailable) return null;
+  const { speedSelect, fastToggle, ultracodeToggle } = splitSpeed(
+    visibility.selectDescriptors,
+    visibility.booleanDescriptors,
+  );
+  if (!speedSelect && !fastToggle && !ultracodeToggle) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-t border-border/70 bg-muted/40 px-3 py-2">
+      <SpeedControl traits={props.traits} />
+      <UltracodeControl traits={props.traits} />
+    </div>
+  );
+}

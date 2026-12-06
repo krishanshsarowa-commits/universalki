@@ -24,7 +24,9 @@ import { WorkspaceTabToolbarButtons } from "./WorkspaceSectionToolbar";
 import { useWorkspaceCompose } from "./useWorkspaceCompose";
 
 const SEARCH_LABELS = {
+  waiting: msg("Search what's waiting"),
   threads: msg("Search threads"),
+  bots: msg("Search bots and channels"),
   pullRequests: msg("Search pull requests"),
   issues: msg("Search issues"),
   settings: msg("Search settings"),

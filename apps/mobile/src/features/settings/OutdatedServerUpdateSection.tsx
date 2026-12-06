@@ -22,6 +22,8 @@ import {
   releaseCheckError,
   releaseCheckValue,
 } from "./environmentUpdateCheck";
+import { canCheckEnvironmentReleases, outdatedServerGuidance } from "../../universal/releaseInfo";
+import { APP_NAME, isUniversalKiBuild } from "../../universal/universalBuild";
 
 export function OutdatedServerUpdateSection({
   environmentId,
@@ -42,9 +44,10 @@ export function OutdatedServerUpdateSection({
   const [checkErrorDismissed, setCheckErrorDismissed] = useState(false);
   const error = checkErrorDismissed ? null : releaseCheckError(checkResult);
   const busy = checking || state.status === "running";
+  const allowReleaseCheck = canCheckEnvironmentReleases(isUniversalKiBuild);
 
   function check() {
-    if (busy) return;
+    if (busy || !allowReleaseCheck) return;
     setCheckErrorDismissed(false);
     startCheck(async () => {
       const description = await describe(environmentId);
@@ -55,12 +58,12 @@ export function OutdatedServerUpdateSection({
 
   function requestUpdate() {
     const targetVersion = release?.targetVersion;
-    if (busy || !release || !targetVersion) return;
+    if (busy || !allowReleaseCheck || !release || !targetVersion) return;
     Dialog.alert(
       gt("Update {environment}?", { environment: label }),
       gt(
         "Install {product} {version}. {product} restarts on that machine and reconnects. Running threads may be interrupted.",
-        { product: "T3 Code", version: targetVersion },
+        { product: APP_NAME, version: targetVersion },
       ),
       [
         { text: gt("Cancel"), style: "cancel" },
@@ -80,7 +83,7 @@ export function OutdatedServerUpdateSection({
   }
 
   return (
-    <SettingsSection title="T3 Code">
+    <SettingsSection title={APP_NAME}>
       <View className="gap-1 p-4">
         <Text className="text-base text-foreground">
           {release
@@ -98,9 +101,7 @@ export function OutdatedServerUpdateSection({
               ? release.targetVersion
                 ? gt("Version {version} is available.", { version: release.targetVersion })
                 : gt("No newer version is available yet.")
-              : gt("This app needs a newer version of {product} on this machine.", {
-                  product: "T3 Code",
-                })}
+              : outdatedServerGuidance(APP_NAME, isUniversalKiBuild)}
         </Text>
         {error || state.status === "failed" ? (
           <Text selectable accessibilityRole="alert" className="text-sm text-danger-foreground">
@@ -108,14 +109,16 @@ export function OutdatedServerUpdateSection({
           </Text>
         ) : null}
       </View>
-      <SettingsActionRow
-        icon="arrow.clockwise"
-        label={gt("Check for updates")}
-        disabled={busy}
-        loading={checking}
-        onPress={check}
-      />
-      {release?.targetVersion ? (
+      {allowReleaseCheck ? (
+        <SettingsActionRow
+          icon="arrow.clockwise"
+          label={gt("Check for updates")}
+          disabled={busy}
+          loading={checking}
+          onPress={check}
+        />
+      ) : null}
+      {allowReleaseCheck && release?.targetVersion ? (
         <SettingsActionRow
           icon="arrow.up.circle"
           label={

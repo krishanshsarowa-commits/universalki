@@ -1,4 +1,7 @@
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
+import { isBotThreadId } from "@t3tools/shared/universal/chatWorkspace";
+import { isUniversalKiBuild } from "../../universal/universalBuild";
+import { ThreadAppRequestCards } from "../../universal/waiting/AppRequestCards";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import { useSidebarWorkspaceTabs } from "../layout/workspace/useSystemWorkspaceTabBar";
@@ -222,6 +225,7 @@ import { resolveThreadFeedSubmissionAnchor } from "./thread-feed-scroll-position
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import { useGlobalVoiceInput } from "../voice-input/VoiceInputProvider";
 import type { OrchestrationV2ProviderSession } from "@t3tools/contracts";
+import { GalaxyBackdrop } from "../../universal/GalaxyBackdrop";
 import { voiceInputBlocksSubmission } from "@t3tools/client-runtime/voice-input";
 
 export interface ThreadDetailScreenProps {
@@ -1417,7 +1421,10 @@ function ThreadDetailBody(
     }
   };
 
+  // Only while this screen's own input has the keyboard: on Android the native blur hides the
+  // window's keyboard, so it would close the keyboard of a field inside the feed (a secret card).
   const collapseComposer = () => {
+    if (!ownedInputFocusedRef.current) return;
     composerEditorRef.current?.blur();
   };
 
@@ -1527,6 +1534,7 @@ function ThreadDetailBody(
                 : "absolute inset-0 bg-screen"
             }
           />
+          <GalaxyBackdrop kind="reading" />
           <RenderErrorBoundary
             key={selectedThreadKey}
             resetKeys={[props.threadCwd]}
@@ -1742,6 +1750,13 @@ function ThreadDetailBody(
                       threadRef={props.selectedThreadDetailRef}
                       maxHeight={pendingUserInputMaxHeight}
                     />
+                    {/* UniversalKi: a bot's connected-app send waits here too, as on the PC. */}
+                    {isUniversalKiBuild && isBotThreadId(props.selectedThread.id) ? (
+                      <ThreadAppRequestCards
+                        environmentId={props.environmentId}
+                        threadId={props.selectedThread.id}
+                      />
+                    ) : null}
                     <ThreadGuestShareBar
                       threadRef={props.selectedThreadDetailRef}
                       canOperateThread={props.canOperateThread}

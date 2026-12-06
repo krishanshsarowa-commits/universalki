@@ -1,12 +1,15 @@
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import { expect, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import {
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
   MessageId,
+  ProjectId,
+  ProviderInstanceId,
   RunId,
   ScheduledTaskUpsertInput,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -24,6 +27,7 @@ import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import { BOT_MISSED_FIXED_TIME_GRACE_MS, isMissedFixedTimeRun } from "./Schedule.ts";
 
 const decodeUpsertInput = Schema.decodeUnknownEffect(ScheduledTaskUpsertInput);
 
@@ -437,6 +441,174 @@ it.effect(
       }).pipe(Effect.provide(ScheduledTaskService.layer.pipe(Layer.provide(layerDependencies))));
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
+
+describe("bots' automations", () => {
+  const botProject = `universal-project:bot-${"a".repeat(32)}`;
+  const taskInput = (fields: Record<string, unknown>) =>
+    decodeUpsertInput({
+      title: "Morning news",
+      prompt: "Tell me the news.",
+      enabled: true,
+      schedule: { type: "interval", everyMs: 60_000 },
+      projectId: botProject,
+      workspaceStrategy: { type: "root" },
+      modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      ...fields,
+    });
+  const dependencies = (launched: Array<{ threadId?: string; projectId: string }>) =>
+    Layer.mergeAll(
+      NodeCrypto.layer,
+      Scheduler.layer,
+      ManagedPolicy.layerTest(),
+      Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+        launch: (input) =>
+          Effect.sync(() => {
+            launched.push(input);
+            return { threadId: input.threadId ?? ThreadId.make("thread-new") } as never;
+          }),
+        isNonGitProject: () => Effect.succeed(false),
+      }),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        namedProjectsRoot: "/projects",
+        isScratchProject: () => Effect.succeed(false),
+      }),
+      Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+      Layer.mock(SecretRequests.SecretRequests)({}),
+    );
+  const withService = <A, E>(
+    launched: Array<{ threadId?: string; projectId: string }>,
+    body: Effect.Effect<A, E, ScheduledTaskService.ScheduledTaskService>,
+  ) =>
+    body.pipe(
+      Effect.provide(
+        ScheduledTaskService.layer.pipe(
+          Layer.provide(dependencies(launched)),
+          Layer.provide(SqlitePersistence.layerMemory),
+        ),
+      ),
+    );
+
+  it.effect(
+    "gives a run's new thread the bot's prefix, and leaves Build's thread ids alone",
+    () => {
+      const launched: Array<{ threadId?: string; projectId: string }> = [];
+      return withService(
+        launched,
+        Effect.gen(function* () {
+          const service = yield* ScheduledTaskService.ScheduledTaskService;
+          const bot = yield* service.upsert(yield* taskInput({}));
+          const build = yield* service.upsert(yield* taskInput({ projectId: "project-build" }));
+          const run = yield* service.runNow({ id: bot.task.id });
+          yield* service.runNow({ id: build.task.id });
+          expect(launched[0]?.threadId?.startsWith("universal-bot:")).toBe(true);
+          expect(run.threadId).toBe(launched[0]?.threadId);
+          expect(launched[1]?.threadId).toBeUndefined();
+        }),
+      );
+    },
+  );
+
+  it.effect("always runs a bot in its own folder, even if told to use a worktree", () =>
+    withService(
+      [],
+      Effect.gen(function* () {
+        const service = yield* ScheduledTaskService.ScheduledTaskService;
+        const worktree = { type: "worktree", baseRef: "main" };
+        const bot = yield* service.upsert(yield* taskInput({ workspaceStrategy: worktree }));
+        expect(bot.task.workspaceStrategy).toEqual({ type: "root" });
+        const build = yield* service.upsert(
+          yield* taskInput({ projectId: "project-build", workspaceStrategy: worktree }),
+        );
+        expect(build.task.workspaceStrategy.type).toBe("worktree");
+      }),
+    ),
+  );
+
+  it.effect("deleting a project's tasks leaves other projects' alone", () =>
+    withService(
+      [],
+      Effect.gen(function* () {
+        const service = yield* ScheduledTaskService.ScheduledTaskService;
+        yield* service.upsert(yield* taskInput({ schedule: { type: "webhook" } }));
+        const other = yield* service.upsert(yield* taskInput({ projectId: "project-build" }));
+        yield* service.deleteForProject(ProjectId.make(botProject));
+        expect((yield* service.list()).tasks.map((task) => task.id)).toEqual([other.task.id]);
+      }),
+    ),
+  );
+
+  it.effect(
+    "changes the permission and model of one project's tasks, and keeps a model if none",
+    () =>
+      withService(
+        [],
+        Effect.gen(function* () {
+          const service = yield* ScheduledTaskService.ScheduledTaskService;
+          const bot = yield* service.upsert(yield* taskInput({}));
+          const build = yield* service.upsert(yield* taskInput({ projectId: "project-build" }));
+          const larger = { instanceId: ProviderInstanceId.make("codex"), model: "larger" };
+          yield* service.syncProjectDefaults({
+            projectId: ProjectId.make(botProject),
+            runtimeMode: "approval-required",
+            modelSelection: larger,
+          });
+          const read = (id: string) =>
+            service.list().pipe(Effect.map(({ tasks }) => tasks.find((task) => task.id === id)!));
+          expect((yield* read(bot.task.id)).runtimeMode).toBe("approval-required");
+          expect((yield* read(bot.task.id)).modelSelection).toEqual(larger);
+          expect((yield* read(build.task.id)).runtimeMode).toBe("full-access");
+          expect((yield* read(build.task.id)).modelSelection.model).toBe("gpt-5.4");
+          yield* service.syncProjectDefaults({
+            projectId: ProjectId.make(botProject),
+            runtimeMode: "full-access",
+            modelSelection: null,
+          });
+          expect((yield* read(bot.task.id)).runtimeMode).toBe("full-access");
+          expect((yield* read(bot.task.id)).modelSelection).toEqual(larger);
+        }),
+      ),
+  );
+
+  it.effect("gives a bot's webhook its local address, and leaves Build's without one", () =>
+    Effect.gen(function* () {
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const bot = yield* service.upsert(yield* taskInput({ schedule: { type: "webhook" } }));
+      const build = yield* service.upsert(
+        yield* taskInput({ projectId: "project-build", schedule: { type: "webhook" } }),
+      );
+      expect(bot.task.webhook?.url).toBe(`http://127.0.0.1:3773${bot.task.webhook?.path}`);
+      expect(build.task.webhook?.url).toBeNull();
+    }).pipe(
+      Effect.provide(
+        ScheduledTaskService.layer.pipe(
+          Layer.provide(dependencies([])),
+          Layer.provide(SqlitePersistence.layerMemory),
+        ),
+      ),
+      Effect.provideService(
+        ScheduledTaskService.ScheduledTaskWebhookOrigin,
+        Effect.succeed({ relayHookBaseUrl: null, localHttpBase: "http://127.0.0.1:3773" }),
+      ),
+    ),
+  );
+
+  it("treats a daily run as missed after 12 hours for a bot, and 10 minutes otherwise", () => {
+    const schedule = { type: "fixed_time", timeOfDay: "09:00" } as const;
+    const dueAt = DateTime.makeUnsafe("2026-11-07T09:00:00.000Z");
+    const after = (minutes: number) => DateTime.add(dueAt, { minutes });
+    expect(isMissedFixedTimeRun(schedule, dueAt, after(9))).toBe(false);
+    expect(isMissedFixedTimeRun(schedule, dueAt, after(11))).toBe(true);
+    const grace = BOT_MISSED_FIXED_TIME_GRACE_MS;
+    expect(isMissedFixedTimeRun(schedule, dueAt, after(11), grace)).toBe(false);
+    expect(isMissedFixedTimeRun(schedule, dueAt, after(719), grace)).toBe(false);
+    expect(isMissedFixedTimeRun(schedule, dueAt, after(721), grace)).toBe(true);
+    expect(
+      isMissedFixedTimeRun({ type: "interval", everyMs: 60_000 }, dueAt, after(721), grace),
+    ).toBe(false);
+  });
+});
 
 it.effect("a fixed-time slot missed while the server was off shows on the task", () =>
   Effect.gen(function* () {

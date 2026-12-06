@@ -4,7 +4,7 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import type { ClientSettings } from "@t3tools/contracts/settings";
+import { DEFAULT_UNIFIED_SETTINGS, type ClientSettings } from "@t3tools/contracts/settings";
 import { createBrowserHistory, createHashHistory } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 
@@ -27,6 +27,10 @@ import { startMainAppLocationTracking } from "./components/sidebar/mainAppLocati
 import { startDesktopUpdateLaunchNotice } from "./components/sidebar/updateEverythingRun";
 import { startSlowRpcRequestToasts } from "./components/SlowRpcRequestToastCoordinator";
 import { startThreadNotifications } from "./components/ThreadNotificationCoordinator";
+import { startAutomationFailureNotifications } from "./universal/bots/automationFailureNotifications";
+import { startChannelNotifications } from "./universal/bots/channelNotifications";
+import { startAppRequestNotifications } from "./universal/bots/appRequestNotifications";
+import { startInboxStallNotifications } from "./universal/bots/inboxStallNotifications";
 import { startGuideRunNotifications } from "./components/pullRequest/guide/PullRequestGuideRunCoordinator";
 import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL } from "./branding";
 import { resolveServerBackedAppDisplayName, resolveWindowTitle } from "./branding.logic";
@@ -98,10 +102,21 @@ function startClientAppearance(): void {
       applyAppearanceContrast(root, settings.appearanceContrast);
     }
     if (previous?.glassOpacity !== settings.glassOpacity) {
-      root.style.setProperty("--glass-opacity", `${settings.glassOpacity}%`);
-      if (settings.glassOpacity === 100) {
+      const lowCoreLinux =
+        window.desktopBridge?.getClientPlatform() === "linux" &&
+        typeof navigator !== "undefined" &&
+        typeof navigator.hardwareConcurrency === "number" &&
+        navigator.hardwareConcurrency <= 4;
+      const disableDefaultBlur =
+        lowCoreLinux && settings.glassOpacity === DEFAULT_UNIFIED_SETTINGS.glassOpacity;
+      if (settings.glassOpacity === 100 || disableDefaultBlur) {
+        root.style.setProperty(
+          "--glass-opacity",
+          disableDefaultBlur ? "96%" : `${settings.glassOpacity}%`,
+        );
         root.style.setProperty("--glass-blur", "0px");
       } else {
+        root.style.setProperty("--glass-opacity", `${settings.glassOpacity}%`);
         root.style.removeProperty("--glass-blur");
       }
     }
@@ -319,6 +334,10 @@ export function startAppServices(): AppRouter {
   startLegacyThreadMigrationToast();
   startPermissionUpdateNotices(router);
   startThreadNotifications(appAtomRegistry, router);
+  startAutomationFailureNotifications(appAtomRegistry, router);
+  startChannelNotifications(appAtomRegistry, router);
+  startAppRequestNotifications(appAtomRegistry, router);
+  startInboxStallNotifications(appAtomRegistry, router);
   startGuideRunNotifications(appAtomRegistry, router);
   if (isElectron) startDesktopUpdateLaunchNotice();
 

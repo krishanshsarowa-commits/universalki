@@ -1,6 +1,32 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { deriveAuthClientMetadata, resolveSessionCookieName } from "./utils.ts";
+import {
+  deriveAuthClientMetadata,
+  resolveSecretAnswerRoute,
+  resolveSessionCookieName,
+} from "./utils.ts";
+
+describe("secret answer transport", () => {
+  const serve = {
+    "x-forwarded-for": "100.64.0.2",
+    "x-forwarded-proto": "https",
+    "x-forwarded-host": "workstation.tailnet.ts.net",
+    "tailscale-user-login": "test@example.invalid",
+  };
+
+  it.each([
+    ["::ffff:127.0.0.1", {}, true, "local"],
+    ["127.0.0.1", {}, false, "unavailable"],
+    ["127.0.0.1", serve, false, "tailscale"],
+    ["127.0.0.1", { ...serve, "tailscale-user-login": "" }, true, "unavailable"],
+    ["192.168.1.20", serve, false, "unavailable"],
+    ["100.64.0.2", serve, false, "unavailable"],
+  ] as const)("checks the current socket from %s", (remoteAddress, headers, desktop, expected) => {
+    expect(resolveSecretAnswerRoute({ headers, source: { remoteAddress } } as never, desktop)).toBe(
+      expected,
+    );
+  });
+});
 
 describe("deriveAuthClientMetadata", () => {
   it("labels Electron user agents as Electron instead of Chrome", () => {

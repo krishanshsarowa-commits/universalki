@@ -1,3 +1,9 @@
+import {
+  botIdOfProject,
+  isBotProjectId,
+  isChatProjectId,
+} from "@t3tools/shared/universal/chatWorkspace";
+import { useBots } from "../../universal/bots/useBots";
 import { copySnapshot } from "./copySnapshot";
 import { VoiceInputSetup } from "./VoiceInputSetup";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
@@ -620,6 +626,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onRemoveEditingQueuedAttachment,
     onRestoreEditingQueuedAttachment,
   } = props;
+  const composerBotId = botIdOfProject(activeProjectId);
+  const composerBotName = useBots(composerBotId ? environmentId : null).bots.find(
+    (bot) => bot.id === composerBotId,
+  )?.name;
   const {
     activePendingProgress: incomingPendingProgress,
     activePendingResolvedAnswers,
@@ -1016,11 +1026,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const { modes: compatibleRuntimeModes, mode: compatibleRuntimeMode } =
     resolveCompatibleRuntimeMode(
       runtimeMode,
-      draftSupportedRuntimeModes(
-        selectedProviderEntry?.snapshot.supportedRuntimeModes,
-        multipleModelSelections,
-        providerStatuses,
-      ),
+      // Chat always asks first. Only Bots and Build offer the other levels.
+      isChatProjectId(activeProjectId)
+        ? ["approval-required"]
+        : draftSupportedRuntimeModes(
+            selectedProviderEntry?.snapshot.supportedRuntimeModes,
+            multipleModelSelections,
+            providerStatuses,
+          ),
     );
   // Modes above an administrator's ceiling, or that the provider cannot run in this folder,
   // stay listed, disabled with the reason.
@@ -2229,6 +2242,22 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (item.type === "model") {
       if (trigger.kind !== "path") return;
       const replacement = `${formatComposerModelMention(item.instanceId, item.model)} `;
+      const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
+        snapshot.value,
+        trigger.rangeEnd,
+        replacement,
+      );
+      const applied = applyPromptReplacement(trigger.rangeStart, replacementRangeEnd, replacement, {
+        expectedText: snapshot.value.slice(trigger.rangeStart, replacementRangeEnd),
+      });
+      if (applied) {
+        setComposerHighlightedItemId(null);
+      }
+      return;
+    }
+    if (item.type === "bot") {
+      if (trigger.kind !== "path") return;
+      const replacement = `@${item.handle} `;
       const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
         snapshot.value,
         trigger.rangeEnd,
@@ -3989,7 +4018,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             ? gt("Choose a project above to start a thread")
                             : showProviderUnavailable
                               ? gt("Enable a provider in Settings to send a message")
-                              : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
+                              : (offeredPromptSuggestion ??
+                                (isChatProjectId(activeProjectId)
+                                  ? gt("Ask anything")
+                                  : isBotProjectId(activeProjectId)
+                                    ? gt("Message {bot}", {
+                                        bot: composerBotName ?? gt("this bot"),
+                                      })
+                                    : m(DEFAULT_COMPOSER_PLACEHOLDER)))
                     }
                     placeholderSuffix={
                       offeredPromptSuggestion !== null ? (

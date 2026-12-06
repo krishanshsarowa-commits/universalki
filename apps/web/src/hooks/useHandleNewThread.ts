@@ -35,6 +35,7 @@ import {
   useProjects,
   useQuietThreadShell,
 } from "../state/entities";
+import { isAssistantProjectId } from "@t3tools/shared/universal/chatWorkspace";
 import {
   draftModelSelectionApplies,
   hasExplicitComposerModelSelection,
@@ -446,7 +447,10 @@ export function resolveDefaultProjectRef(
   );
   if (lastUsed) return scopeProjectRef(lastUsed.environmentId, lastUsed.id);
   if (!fallbackReady) return null;
-  const liveProjects = projects.filter((project) => project.archivedAt == null);
+  // UniversalKi's own bot and chat folders are never a new thread's default project.
+  const liveProjects = projects.filter(
+    (project) => project.archivedAt == null && !isAssistantProjectId(project.id),
+  );
   const [firstProject] = orderItemsByPreferredIds({
     items: liveProjects,
     preferredIds: projectOrder,

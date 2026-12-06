@@ -398,6 +398,8 @@ export const AuthClientSession = Schema.Struct({
   expiresAt: Schema.DateTimeUtc,
   lastConnectedAt: Schema.NullOr(Schema.DateTimeUtc),
   connected: Schema.Boolean,
+  /** UniversalKi: the address of the live connection, only while connected. `client.ipAddress` is where it signed in. */
+  connectedFrom: Schema.optionalKey(TrimmedNonEmptyString),
   current: Schema.Boolean,
 });
 export type AuthClientSession = typeof AuthClientSession.Type;
@@ -514,11 +516,16 @@ export type AuthRevokeConnectDeviceResult = typeof AuthRevokeConnectDeviceResult
 const pairingCredentialFields = {
   label: Schema.optionalKey(TrimmedNonEmptyString),
   scopes: Schema.optionalKey(AuthGrantScopes),
+  /** UniversalKi: how long the code lives (Settings → Phones uses 120). Omitted: the server default. */
+  ttlSeconds: Schema.optionalKey(
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(30), Schema.isLessThanOrEqualTo(600)),
+  ),
 };
 
 export const AuthCreatePairingCredentialInput = Schema.Union([
   Schema.Struct({
     ...pairingCredentialFields,
+    /** Binds the code to one agent sign-in at this level. The server derives the scopes from it. */
     access: Schema.optionalKey(AuthMcpClientAccess),
     purpose: Schema.optionalKey(Schema.Undefined),
   }),

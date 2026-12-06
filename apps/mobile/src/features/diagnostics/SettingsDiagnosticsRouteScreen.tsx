@@ -31,6 +31,7 @@ import {
   parseStartupCrashRecords,
   type StartupCrashRecord,
 } from "./crash-log-model";
+import { APP_NAME } from "../../universal/universalBuild";
 
 // expo-updates retains only seven days of logs.
 const LOG_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
@@ -92,9 +93,12 @@ export function SettingsDiagnosticsRouteScreen() {
 
   const records = state.status === "ready" ? state.records : [];
   const copyReport = async () => {
-    const ok = await tryCopyTextWithHaptic(formatStartupCrashReport(records, appIdentity()), {
-      target: "crash report",
-    });
+    const ok = await tryCopyTextWithHaptic(
+      formatStartupCrashReport(records, { ...appIdentity(), name: APP_NAME }),
+      {
+        target: "crash report",
+      },
+    );
     if (ok) setCopied(true);
   };
 

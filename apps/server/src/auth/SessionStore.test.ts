@@ -116,6 +116,30 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
       }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
   );
 
+  it.effect("shows where a connected session connects from, and forgets it when it closes", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore.SessionStore;
+      const client = yield* sessions.issue(relaySessionInput);
+      const listed = () =>
+        sessions
+          .listActive()
+          .pipe(Effect.map((rows) => rows.find((row) => row.sessionId === client.sessionId)));
+
+      expect((yield* listed())?.connectedFrom).toBeUndefined();
+      yield* sessions.markConnected(client.sessionId, "192.168.1.20");
+      expect((yield* listed())?.connectedFrom).toBe("192.168.1.20");
+      // A newer connection over Tailscale replaces it while both are open.
+      yield* sessions.markConnected(client.sessionId, "100.64.0.55");
+      expect((yield* listed())?.connectedFrom).toBe("100.64.0.55");
+      yield* sessions.markDisconnected(client.sessionId);
+      expect((yield* listed())?.connectedFrom).toBe("100.64.0.55");
+      yield* sessions.markDisconnected(client.sessionId);
+      const closed = yield* listed();
+      expect(closed?.connected).toBe(false);
+      expect(closed?.connectedFrom).toBeUndefined();
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
+  );
+
   it.effect("expires a connected session at its credential deadline", () =>
     Effect.gen(function* () {
       const sessions = yield* SessionStore.SessionStore;

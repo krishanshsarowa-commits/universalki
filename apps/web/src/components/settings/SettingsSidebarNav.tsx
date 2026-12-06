@@ -9,6 +9,9 @@ import {
 } from "react";
 import {
   ArchiveIcon,
+  BrainIcon,
+  FolderOpenIcon,
+  ImportIcon,
   FlaskConicalIcon,
   BotIcon,
   createLucideIcon,
@@ -30,6 +33,7 @@ import {
   Settings2Icon,
   ShieldCheckIcon,
   SmartphoneIcon,
+  SmartphoneNfcIcon,
   WrenchIcon,
   XIcon,
 } from "lucide-react";
@@ -98,6 +102,11 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/voice": MicIcon,
   "/settings/appearance": PaletteIcon,
   "/settings/chat": MessageSquareTextIcon,
+  "/settings/chat-providers": KeyRoundIcon,
+  "/settings/memory": BrainIcon,
+  "/settings/drive": FolderOpenIcon,
+  "/settings/saved-archive": ArchiveIcon,
+  "/settings/import": ImportIcon,
   "/settings/diffs": FileDiffIcon,
   "/settings/projects": PanelsTopLeftIcon,
   "/settings/keybindings": KeyboardIcon,
@@ -109,6 +118,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/scheduled-tasks": CalendarClockIcon,
   "/settings/source-control": GitBranchIcon,
   "/settings/worktrees": FolderTreeIcon,
+  "/settings/phones": SmartphoneNfcIcon,
   "/settings/connections": ServerIcon,
   "/settings/access": ShieldCheckIcon,
   "/settings/secrets": KeyRoundIcon,
@@ -400,7 +410,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                       <h3
                         id={`settings-nav-group-${index}`}
                         className={cn(
-                          "px-2 text-xs font-medium text-sidebar-muted-foreground/80",
+                          "px-2 text-xs font-medium text-sidebar-muted-foreground",
                           group.headingHidden ? "sr-only" : !compactSearchOpen && "max-md:sr-only",
                         )}
                       >

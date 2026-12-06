@@ -1,4 +1,107 @@
 import {
+  UniversalRemoveInput,
+  UniversalListInput,
+  UniversalRecord,
+  UniversalLegacySnapshot,
+  UniversalImportReceipt,
+  UniversalApprovalDecision,
+  UniversalError,
+  UniversalRecordKind,
+  UniversalPrepareInput,
+  UniversalPrepareResult,
+  UniversalBotAvatarGenerateInput,
+  UniversalBotAvatarGenerateResult,
+  UniversalBotCreateInput,
+  UniversalBotNotes,
+  UniversalBotNotesReadInput,
+  UniversalBotNotesWriteInput,
+  UniversalBotArchiveReadInput,
+  UniversalBotArchiveResult,
+  UniversalBotRunLogInput,
+  UniversalBotRunLogResult,
+  UniversalBotWorkflowTargetInput,
+  UniversalBotHandoffsInput,
+  UniversalBotHandoffsResult,
+  UniversalBotDesignerEnsureInput,
+  UniversalBotFactoryRequestsInput,
+  UniversalBotFactoryRequestsResult,
+  UniversalBotFactoryDecideInput,
+  UniversalLearnedNoteEditInput,
+  UniversalLearnedNotesInput,
+  UniversalLearnedNotesResult,
+  UniversalNoteReviewInput,
+  UniversalNoteReviewsInput,
+  UniversalNoteReviewsResult,
+  UniversalBotPreview,
+  UniversalBotPreviewsInput,
+  UniversalBotPreviewsSnapshot,
+  UniversalBotRemoveInput,
+  UniversalBotStarterInput,
+  UniversalBotThreadInput,
+  UniversalBotThreadRemoveInput,
+  UniversalBotThreadResult,
+  UniversalBotUpdateInput,
+  UniversalBotUsage,
+  UniversalBotUsageInput,
+  UniversalBotAutomationResult,
+  UniversalBotAutomationSaveInput,
+  UniversalBotSkill,
+  UniversalBotSkillEnabledInput,
+  UniversalChannel,
+  UniversalChannelCreateInput,
+  UniversalChannelMessage,
+  UniversalChannelMessagesInput,
+  UniversalChannelMessagesResult,
+  UniversalChannelRef,
+  UniversalChannelSendInput,
+  UniversalAppDecisionInput,
+  UniversalAppRequestsInput,
+  UniversalAppRequestsResult,
+  UniversalAppsCatalogInput,
+  UniversalAppsCatalogResult,
+  UniversalAppsConnectInput,
+  UniversalAppsConnectResult,
+  UniversalAppsDisconnectInput,
+  UniversalAppsKeyInput,
+  UniversalAppsStatus,
+  UniversalAppsStatusInput,
+  UniversalMcpAppAddInput,
+  UniversalMcpAppAddResult,
+  UniversalMcpAppRemoveInput,
+  UniversalMcpAppTestInput,
+  UniversalMcpAppTestResult,
+  UniversalChannelUpdateInput,
+  UniversalChannelsInput,
+  UniversalChannelsResult,
+  UniversalInboxInput,
+  UniversalInboxMarkSeenInput,
+  UniversalInboxResult,
+  UniversalBriefDecideInput,
+  UniversalBriefDecision,
+  UniversalBriefOffer,
+  UniversalBriefOfferInput,
+  UniversalSetupFinds,
+  UniversalSetupFindsInput,
+  UniversalSetupFinishInput,
+  UniversalSetupFinishResult,
+  UniversalCouncilCreateInput,
+  UniversalBotSkillRunInput,
+  UniversalBotSkillOffer,
+  UniversalBotSkillDraft,
+  UniversalRecordsSnapshot,
+  UniversalInboxStopRunInput,
+  UniversalBotSkillRef,
+  UniversalBotSkillSaveInput,
+  UniversalBotSkillsInput,
+  UniversalBotSkillText,
+  UniversalLocalUpdateStatus,
+  UniversalUpdatesActionInput,
+  UniversalUpdatesConfigureInput,
+  UniversalUpdatesInstallHomeInput,
+  UniversalUpdatesStartInput,
+  UniversalUpdatesStatusInput,
+} from "./universal.ts";
+import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -348,6 +451,11 @@ import {
   PreviewSessionSnapshot,
 } from "./preview.ts";
 import {
+  PreviewAutomationWorkflowResult,
+  PreviewAutomationWorkflowStartResult,
+  PreviewAutomationWorkflowStatusResult,
+} from "./previewAutomationExtensions.ts";
+import {
   DeviceActionInput,
   DeviceCloseInput,
   DeviceConfigureInput,
@@ -491,6 +599,83 @@ import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
+  universalRemove: "universal.remove",
+  universalPrepare: "universal.prepare",
+  universalBotCreate: "universal.bot.create",
+  universalBotUpdate: "universal.bot.update",
+  universalBotRemove: "universal.bot.remove",
+  universalBotRemoveThread: "universal.bot.removeThread",
+  universalBotStartThread: "universal.bot.startThread",
+  universalBotEnsureStarter: "universal.bot.ensureStarter",
+  universalBotReadNotes: "universal.bot.readNotes",
+  universalBotWriteNotes: "universal.bot.writeNotes",
+  universalBotReadArchive: "universal.bot.memoryArchive.read",
+  universalBotRunLog: "universal.bot.runLog.list",
+  universalBotLearnedNotes: "universal.bot.notes.list",
+  universalBotEditLearnedNote: "universal.bot.notes.edit",
+  universalBotReviewsSubscribe: "universal.bot.reviews.subscribe",
+  universalBotReviewUndo: "universal.bot.reviews.undo",
+  universalBotReviewSeen: "universal.bot.reviews.seen",
+  universalBotGenerateAvatar: "universal.bot.generateAvatar",
+  universalBotUsage: "universal.bot.usage",
+  universalBotPreviews: "universal.bot.previews",
+  universalBotPreviewsSubscribe: "universal.bot.previews.subscribe",
+  universalBotSaveAutomation: "universal.bot.saveAutomation",
+  universalBotListSkills: "universal.bot.listSkills",
+  universalBotReadSkill: "universal.bot.readSkill",
+  universalBotSaveSkill: "universal.bot.saveSkill",
+  universalBotRemoveSkill: "universal.bot.removeSkill",
+  universalBotSetSkillEnabled: "universal.bot.setSkillEnabled",
+  universalBotSkillOffer: "universal.bot.skillOffer",
+  universalBotSkillDraft: "universal.bot.skillDraft",
+  universalBotWorkflowStart: "universal.bot.workflow.start",
+  universalBotWorkflowStop: "universal.bot.workflow.stop",
+  universalBotWorkflowStatus: "universal.bot.workflow.status",
+  universalChannelCreate: "universal.channel.create",
+  universalCouncilCreate: "universal.council.create",
+  universalChannelUpdate: "universal.channel.update",
+  universalChannelRemove: "universal.channel.remove",
+  universalChannelMessages: "universal.channel.messages",
+  universalChannelSend: "universal.channel.send",
+  universalChannelStop: "universal.channel.stop",
+  universalChannelContinue: "universal.channel.continue",
+  universalChannelsSubscribe: "universal.channel.subscribe",
+  universalAppsStatus: "universal.apps.status",
+  universalAppsSetKey: "universal.apps.setKey",
+  universalAppsRemoveKey: "universal.apps.removeKey",
+  universalAppsCatalog: "universal.apps.catalog",
+  universalAppsConnect: "universal.apps.connect",
+  universalAppsDisconnect: "universal.apps.disconnect",
+  universalAppsMcpAdd: "universal.apps.mcp.add",
+  universalAppsMcpTest: "universal.apps.mcp.test",
+  universalAppsMcpRemove: "universal.apps.mcp.remove",
+  universalAppsDecide: "universal.apps.decide",
+  universalAppRequestsSubscribe: "universal.apps.requests",
+  universalBotHandoffsList: "universal.bot.handoffs.list",
+  universalBotHandoffsSubscribe: "universal.bot.handoffs.subscribe",
+  universalBotDesignerEnsure: "universal.bot.designer.ensure",
+  universalBotFactoryRequestsSubscribe: "universal.bot.factory.requests",
+  universalBotFactoryDecide: "universal.bot.factory.decide",
+  universalUpdatesStatus: "universal.updates.status",
+  universalUpdatesSubscribe: "universal.updates.subscribe",
+  universalUpdatesConfigure: "universal.updates.configure",
+  universalUpdatesInstallHome: "universal.updates.installHome",
+  universalUpdatesStart: "universal.updates.start",
+  universalUpdatesCancel: "universal.updates.cancel",
+  universalUpdatesRollback: "universal.updates.rollback",
+  universalUpdatesDismissOutcome: "universal.updates.dismissOutcome",
+  universalInboxSubscribe: "universal.inbox.subscribe",
+  universalInboxMarkSeen: "universal.inbox.markSeen",
+  universalInboxStopRun: "universal.inbox.stopRun",
+  universalBriefOffer: "universal.brief.offer",
+  universalBriefDecide: "universal.brief.decide",
+  universalSetupFinds: "universal.setup.finds",
+  universalSetupFinish: "universal.setup.finish",
+  universalList: "universal.list",
+  universalRecordsSubscribe: "universal.records.subscribe",
+  universalDecide: "universal.decide",
+  universalImport: "universal.import",
+  universalExport: "universal.export",
   projectsListEntries: "projects.listEntries",
   projectsListIgnoredFiles: "projects.listIgnoredFiles",
   projectsReadFile: "projects.readFile",
@@ -2496,7 +2681,476 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
   { error: EnvironmentAuthorizationError },
 ) {}
 
+const WsUniversalRemoveRpc = Rpc.make(WS_METHODS.universalRemove, {
+  payload: UniversalRemoveInput,
+  success: Schema.Void,
+  error: Schema.Union([UniversalError, EnvironmentAuthorizationError]),
+});
+const WsUniversalPrepareRpc = Rpc.make(WS_METHODS.universalPrepare, {
+  payload: UniversalPrepareInput,
+  success: UniversalPrepareResult,
+  error: Schema.Union([UniversalError, EnvironmentAuthorizationError]),
+});
+const universalBotError = Schema.Union([UniversalError, EnvironmentAuthorizationError]);
+const WsUniversalBotCreateRpc = Rpc.make(WS_METHODS.universalBotCreate, {
+  payload: UniversalBotCreateInput,
+  success: UniversalRecord,
+  error: universalBotError,
+});
+const WsUniversalBotUpdateRpc = Rpc.make(WS_METHODS.universalBotUpdate, {
+  payload: UniversalBotUpdateInput,
+  success: UniversalRecord,
+  error: universalBotError,
+});
+const WsUniversalBotRemoveRpc = Rpc.make(WS_METHODS.universalBotRemove, {
+  payload: UniversalBotRemoveInput,
+  success: Schema.Void,
+  error: universalBotError,
+});
+const WsUniversalBotRemoveThreadRpc = Rpc.make(WS_METHODS.universalBotRemoveThread, {
+  payload: UniversalBotThreadRemoveInput,
+  success: Schema.Void,
+  error: universalBotError,
+});
+const WsUniversalBotStartThreadRpc = Rpc.make(WS_METHODS.universalBotStartThread, {
+  payload: UniversalBotThreadInput,
+  success: UniversalBotThreadResult,
+  error: universalBotError,
+});
+const WsUniversalBotEnsureStarterRpc = Rpc.make(WS_METHODS.universalBotEnsureStarter, {
+  payload: UniversalBotStarterInput,
+  success: Schema.NullOr(UniversalRecord),
+  error: universalBotError,
+});
+const WsUniversalBotReadNotesRpc = Rpc.make(WS_METHODS.universalBotReadNotes, {
+  payload: UniversalBotNotesReadInput,
+  success: UniversalBotNotes,
+  error: universalBotError,
+});
+const WsUniversalBotWriteNotesRpc = Rpc.make(WS_METHODS.universalBotWriteNotes, {
+  payload: UniversalBotNotesWriteInput,
+  success: UniversalBotNotes,
+  error: universalBotError,
+});
+const WsUniversalBotReadArchiveRpc = Rpc.make(WS_METHODS.universalBotReadArchive, {
+  payload: UniversalBotArchiveReadInput,
+  success: UniversalBotArchiveResult,
+  error: universalBotError,
+});
+const WsUniversalBotRunLogRpc = Rpc.make(WS_METHODS.universalBotRunLog, {
+  payload: UniversalBotRunLogInput,
+  success: UniversalBotRunLogResult,
+  error: universalBotError,
+});
+const WsUniversalBotWorkflowStartRpc = Rpc.make(WS_METHODS.universalBotWorkflowStart, {
+  payload: UniversalBotWorkflowTargetInput,
+  success: PreviewAutomationWorkflowStartResult,
+  error: universalBotError,
+});
+const WsUniversalBotWorkflowStopRpc = Rpc.make(WS_METHODS.universalBotWorkflowStop, {
+  payload: UniversalBotWorkflowTargetInput,
+  success: PreviewAutomationWorkflowResult,
+  error: universalBotError,
+});
+const WsUniversalBotWorkflowStatusRpc = Rpc.make(WS_METHODS.universalBotWorkflowStatus, {
+  payload: UniversalBotWorkflowTargetInput,
+  success: PreviewAutomationWorkflowStatusResult,
+  error: universalBotError,
+});
+const WsUniversalBotLearnedNotesRpc = Rpc.make(WS_METHODS.universalBotLearnedNotes, {
+  payload: UniversalLearnedNotesInput,
+  success: UniversalLearnedNotesResult,
+  error: universalBotError,
+});
+const WsUniversalBotEditLearnedNoteRpc = Rpc.make(WS_METHODS.universalBotEditLearnedNote, {
+  payload: UniversalLearnedNoteEditInput,
+  success: UniversalLearnedNotesResult,
+  error: universalBotError,
+});
+const WsUniversalBotReviewsSubscribeRpc = Rpc.make(WS_METHODS.universalBotReviewsSubscribe, {
+  payload: UniversalNoteReviewsInput,
+  success: UniversalNoteReviewsResult,
+  error: universalBotError,
+  stream: true,
+});
+const WsUniversalBotReviewUndoRpc = Rpc.make(WS_METHODS.universalBotReviewUndo, {
+  payload: UniversalNoteReviewInput,
+  error: universalBotError,
+});
+const WsUniversalBotReviewSeenRpc = Rpc.make(WS_METHODS.universalBotReviewSeen, {
+  payload: UniversalNoteReviewInput,
+  error: universalBotError,
+});
+const WsUniversalBotGenerateAvatarRpc = Rpc.make(WS_METHODS.universalBotGenerateAvatar, {
+  payload: UniversalBotAvatarGenerateInput,
+  success: UniversalBotAvatarGenerateResult,
+  error: universalBotError,
+});
+const WsUniversalBotUsageRpc = Rpc.make(WS_METHODS.universalBotUsage, {
+  payload: UniversalBotUsageInput,
+  success: UniversalBotUsage,
+  error: universalBotError,
+});
+const WsUniversalBotPreviewsRpc = Rpc.make(WS_METHODS.universalBotPreviews, {
+  payload: UniversalBotPreviewsInput,
+  success: Schema.Array(UniversalBotPreview),
+  error: universalBotError,
+});
+const WsUniversalBotPreviewsSubscribeRpc = Rpc.make(WS_METHODS.universalBotPreviewsSubscribe, {
+  payload: UniversalBotPreviewsInput,
+  success: UniversalBotPreviewsSnapshot,
+  error: universalBotError,
+  stream: true,
+});
+const WsUniversalBotSaveAutomationRpc = Rpc.make(WS_METHODS.universalBotSaveAutomation, {
+  payload: UniversalBotAutomationSaveInput,
+  success: UniversalBotAutomationResult,
+  error: universalBotError,
+});
+const WsUniversalBotListSkillsRpc = Rpc.make(WS_METHODS.universalBotListSkills, {
+  payload: UniversalBotSkillsInput,
+  success: Schema.Array(UniversalBotSkill),
+  error: universalBotError,
+});
+const WsUniversalBotReadSkillRpc = Rpc.make(WS_METHODS.universalBotReadSkill, {
+  payload: UniversalBotSkillRef,
+  success: UniversalBotSkillText,
+  error: universalBotError,
+});
+const WsUniversalBotSaveSkillRpc = Rpc.make(WS_METHODS.universalBotSaveSkill, {
+  payload: UniversalBotSkillSaveInput,
+  success: UniversalBotSkillText,
+  error: universalBotError,
+});
+const WsUniversalBotRemoveSkillRpc = Rpc.make(WS_METHODS.universalBotRemoveSkill, {
+  payload: UniversalBotSkillRef,
+  error: universalBotError,
+});
+const WsUniversalBotSetSkillEnabledRpc = Rpc.make(WS_METHODS.universalBotSetSkillEnabled, {
+  payload: UniversalBotSkillEnabledInput,
+  error: universalBotError,
+});
+const WsUniversalBotSkillOfferRpc = Rpc.make(WS_METHODS.universalBotSkillOffer, {
+  payload: UniversalBotSkillRunInput,
+  success: UniversalBotSkillOffer,
+  error: universalBotError,
+});
+const WsUniversalBotSkillDraftRpc = Rpc.make(WS_METHODS.universalBotSkillDraft, {
+  payload: UniversalBotSkillRunInput,
+  success: UniversalBotSkillDraft,
+  error: universalBotError,
+});
+const WsUniversalChannelCreateRpc = Rpc.make(WS_METHODS.universalChannelCreate, {
+  payload: UniversalChannelCreateInput,
+  success: UniversalChannel,
+  error: universalBotError,
+});
+const WsUniversalCouncilCreateRpc = Rpc.make(WS_METHODS.universalCouncilCreate, {
+  payload: UniversalCouncilCreateInput,
+  success: UniversalChannel,
+  error: universalBotError,
+});
+const WsUniversalChannelUpdateRpc = Rpc.make(WS_METHODS.universalChannelUpdate, {
+  payload: UniversalChannelUpdateInput,
+  success: UniversalChannel,
+  error: universalBotError,
+});
+const WsUniversalChannelRemoveRpc = Rpc.make(WS_METHODS.universalChannelRemove, {
+  payload: UniversalChannelRef,
+  error: universalBotError,
+});
+const WsUniversalChannelMessagesRpc = Rpc.make(WS_METHODS.universalChannelMessages, {
+  payload: UniversalChannelMessagesInput,
+  success: UniversalChannelMessagesResult,
+  error: universalBotError,
+});
+const WsUniversalChannelSendRpc = Rpc.make(WS_METHODS.universalChannelSend, {
+  payload: UniversalChannelSendInput,
+  success: UniversalChannelMessage,
+  error: universalBotError,
+});
+const WsUniversalChannelStopRpc = Rpc.make(WS_METHODS.universalChannelStop, {
+  payload: UniversalChannelRef,
+  error: universalBotError,
+});
+const WsUniversalChannelContinueRpc = Rpc.make(WS_METHODS.universalChannelContinue, {
+  payload: UniversalChannelRef,
+  error: universalBotError,
+});
+const WsUniversalChannelsSubscribeRpc = Rpc.make(WS_METHODS.universalChannelsSubscribe, {
+  payload: UniversalChannelsInput,
+  success: UniversalChannelsResult,
+  error: universalBotError,
+  stream: true,
+});
+const WsUniversalAppsStatusRpc = Rpc.make(WS_METHODS.universalAppsStatus, {
+  payload: UniversalAppsStatusInput,
+  success: UniversalAppsStatus,
+  error: universalBotError,
+});
+const WsUniversalAppsSetKeyRpc = Rpc.make(WS_METHODS.universalAppsSetKey, {
+  payload: UniversalAppsKeyInput,
+  success: UniversalAppsStatus,
+  error: universalBotError,
+});
+const WsUniversalAppsRemoveKeyRpc = Rpc.make(WS_METHODS.universalAppsRemoveKey, {
+  payload: UniversalAppsStatusInput,
+  success: UniversalAppsStatus,
+  error: universalBotError,
+});
+const WsUniversalAppsCatalogRpc = Rpc.make(WS_METHODS.universalAppsCatalog, {
+  payload: UniversalAppsCatalogInput,
+  success: UniversalAppsCatalogResult,
+  error: universalBotError,
+});
+const WsUniversalAppsConnectRpc = Rpc.make(WS_METHODS.universalAppsConnect, {
+  payload: UniversalAppsConnectInput,
+  success: UniversalAppsConnectResult,
+  error: universalBotError,
+});
+const WsUniversalAppsDisconnectRpc = Rpc.make(WS_METHODS.universalAppsDisconnect, {
+  payload: UniversalAppsDisconnectInput,
+  success: UniversalAppsStatus,
+  error: universalBotError,
+});
+const WsUniversalAppsMcpAddRpc = Rpc.make(WS_METHODS.universalAppsMcpAdd, {
+  payload: UniversalMcpAppAddInput,
+  success: UniversalMcpAppAddResult,
+  error: universalBotError,
+});
+const WsUniversalAppsMcpTestRpc = Rpc.make(WS_METHODS.universalAppsMcpTest, {
+  payload: UniversalMcpAppTestInput,
+  success: UniversalMcpAppTestResult,
+  error: universalBotError,
+});
+const WsUniversalAppsMcpRemoveRpc = Rpc.make(WS_METHODS.universalAppsMcpRemove, {
+  payload: UniversalMcpAppRemoveInput,
+  success: UniversalAppsStatus,
+  error: universalBotError,
+});
+const WsUniversalAppsDecideRpc = Rpc.make(WS_METHODS.universalAppsDecide, {
+  payload: UniversalAppDecisionInput,
+  error: universalBotError,
+});
+const WsUniversalInboxSubscribeRpc = Rpc.make(WS_METHODS.universalInboxSubscribe, {
+  payload: UniversalInboxInput,
+  success: UniversalInboxResult,
+  error: universalBotError,
+  stream: true,
+});
+const WsUniversalInboxMarkSeenRpc = Rpc.make(WS_METHODS.universalInboxMarkSeen, {
+  payload: UniversalInboxMarkSeenInput,
+  error: universalBotError,
+});
+const WsUniversalInboxStopRunRpc = Rpc.make(WS_METHODS.universalInboxStopRun, {
+  payload: UniversalInboxStopRunInput,
+  error: universalBotError,
+});
+const WsUniversalBriefOfferRpc = Rpc.make(WS_METHODS.universalBriefOffer, {
+  payload: UniversalBriefOfferInput,
+  success: UniversalBriefOffer,
+  error: universalBotError,
+});
+const WsUniversalBriefDecideRpc = Rpc.make(WS_METHODS.universalBriefDecide, {
+  payload: UniversalBriefDecideInput,
+  success: UniversalBriefDecision,
+  error: universalBotError,
+});
+const WsUniversalSetupFindsRpc = Rpc.make(WS_METHODS.universalSetupFinds, {
+  payload: UniversalSetupFindsInput,
+  success: UniversalSetupFinds,
+  error: universalBotError,
+});
+const WsUniversalSetupFinishRpc = Rpc.make(WS_METHODS.universalSetupFinish, {
+  payload: UniversalSetupFinishInput,
+  success: UniversalSetupFinishResult,
+  error: universalBotError,
+});
+const WsUniversalAppRequestsSubscribeRpc = Rpc.make(WS_METHODS.universalAppRequestsSubscribe, {
+  payload: UniversalAppRequestsInput,
+  success: UniversalAppRequestsResult,
+  error: universalBotError,
+  stream: true,
+});
+const WsUniversalBotHandoffsListRpc = Rpc.make(WS_METHODS.universalBotHandoffsList, {
+  payload: UniversalBotHandoffsInput,
+  success: UniversalBotHandoffsResult,
+  error: universalBotError,
+});
+const WsUniversalBotHandoffsSubscribeRpc = Rpc.make(WS_METHODS.universalBotHandoffsSubscribe, {
+  payload: UniversalBotHandoffsInput,
+  success: UniversalBotHandoffsResult,
+  error: universalBotError,
+  stream: true,
+});
+const WsUniversalBotDesignerEnsureRpc = Rpc.make(WS_METHODS.universalBotDesignerEnsure, {
+  payload: UniversalBotDesignerEnsureInput,
+  success: UniversalRecord,
+  error: universalBotError,
+});
+const WsUniversalBotFactoryRequestsSubscribeRpc = Rpc.make(
+  WS_METHODS.universalBotFactoryRequestsSubscribe,
+  {
+    payload: UniversalBotFactoryRequestsInput,
+    success: UniversalBotFactoryRequestsResult,
+    error: universalBotError,
+    stream: true,
+  },
+);
+const WsUniversalBotFactoryDecideRpc = Rpc.make(WS_METHODS.universalBotFactoryDecide, {
+  payload: UniversalBotFactoryDecideInput,
+  error: universalBotError,
+});
+const WsUniversalUpdatesStatusRpc = Rpc.make(WS_METHODS.universalUpdatesStatus, {
+  payload: UniversalUpdatesStatusInput,
+  success: UniversalLocalUpdateStatus,
+  error: universalBotError,
+});
+const WsUniversalUpdatesSubscribeRpc = Rpc.make(WS_METHODS.universalUpdatesSubscribe, {
+  payload: UniversalUpdatesStatusInput,
+  success: UniversalLocalUpdateStatus,
+  error: universalBotError,
+  stream: true,
+});
+const WsUniversalUpdatesConfigureRpc = Rpc.make(WS_METHODS.universalUpdatesConfigure, {
+  payload: UniversalUpdatesConfigureInput,
+  success: UniversalLocalUpdateStatus,
+  error: universalBotError,
+});
+const WsUniversalUpdatesInstallHomeRpc = Rpc.make(WS_METHODS.universalUpdatesInstallHome, {
+  payload: UniversalUpdatesInstallHomeInput,
+  success: UniversalLocalUpdateStatus,
+  error: universalBotError,
+});
+const WsUniversalUpdatesStartRpc = Rpc.make(WS_METHODS.universalUpdatesStart, {
+  payload: UniversalUpdatesStartInput,
+  success: UniversalLocalUpdateStatus,
+  error: universalBotError,
+});
+const WsUniversalUpdatesCancelRpc = Rpc.make(WS_METHODS.universalUpdatesCancel, {
+  payload: UniversalUpdatesActionInput,
+  success: UniversalLocalUpdateStatus,
+  error: universalBotError,
+});
+const WsUniversalUpdatesRollbackRpc = Rpc.make(WS_METHODS.universalUpdatesRollback, {
+  payload: UniversalUpdatesActionInput,
+  success: UniversalLocalUpdateStatus,
+  error: universalBotError,
+});
+const WsUniversalUpdatesDismissOutcomeRpc = Rpc.make(WS_METHODS.universalUpdatesDismissOutcome, {
+  payload: UniversalUpdatesActionInput,
+  success: UniversalLocalUpdateStatus,
+  error: universalBotError,
+});
+const WsUniversalListRpc = Rpc.make(WS_METHODS.universalList, {
+  payload: UniversalListInput,
+  success: Schema.Array(UniversalRecord),
+  error: Schema.Union([UniversalError, EnvironmentAuthorizationError]),
+});
+const WsUniversalRecordsSubscribeRpc = Rpc.make(WS_METHODS.universalRecordsSubscribe, {
+  payload: UniversalListInput,
+  success: UniversalRecordsSnapshot,
+  error: Schema.Union([UniversalError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+const WsUniversalDecideRpc = Rpc.make(WS_METHODS.universalDecide, {
+  payload: UniversalApprovalDecision,
+  success: UniversalRecord,
+  error: Schema.Union([UniversalError, EnvironmentAuthorizationError]),
+});
+const WsUniversalImportRpc = Rpc.make(WS_METHODS.universalImport, {
+  payload: UniversalLegacySnapshot,
+  success: UniversalImportReceipt,
+  error: Schema.Union([UniversalError, EnvironmentAuthorizationError]),
+});
+const WsUniversalExportRpc = Rpc.make(WS_METHODS.universalExport, {
+  payload: Schema.Struct({
+    kind: UniversalRecordKind,
+    id: Schema.String,
+    destination: Schema.String,
+  }),
+  success: Schema.String,
+  error: Schema.Union([UniversalError, EnvironmentAuthorizationError]),
+});
+
 export const WsRpcGroup = RpcGroup.make(
+  WsUniversalRemoveRpc,
+  WsUniversalPrepareRpc,
+  WsUniversalBotCreateRpc,
+  WsUniversalBotUpdateRpc,
+  WsUniversalBotRemoveRpc,
+  WsUniversalBotStartThreadRpc,
+  WsUniversalBotEnsureStarterRpc,
+  WsUniversalBotReadNotesRpc,
+  WsUniversalBotWriteNotesRpc,
+  WsUniversalBotReadArchiveRpc,
+  WsUniversalBotRunLogRpc,
+  WsUniversalBotWorkflowStartRpc,
+  WsUniversalBotWorkflowStopRpc,
+  WsUniversalBotWorkflowStatusRpc,
+  WsUniversalBotLearnedNotesRpc,
+  WsUniversalBotEditLearnedNoteRpc,
+  WsUniversalBotReviewsSubscribeRpc,
+  WsUniversalBotReviewUndoRpc,
+  WsUniversalBotReviewSeenRpc,
+  WsUniversalBotGenerateAvatarRpc,
+  WsUniversalBotUsageRpc,
+  WsUniversalBotPreviewsRpc,
+  WsUniversalBotPreviewsSubscribeRpc,
+  WsUniversalBotSaveAutomationRpc,
+  WsUniversalBotListSkillsRpc,
+  WsUniversalBotReadSkillRpc,
+  WsUniversalBotSaveSkillRpc,
+  WsUniversalBotRemoveSkillRpc,
+  WsUniversalBotSetSkillEnabledRpc,
+  WsUniversalBotSkillOfferRpc,
+  WsUniversalBotSkillDraftRpc,
+  WsUniversalChannelCreateRpc,
+  WsUniversalCouncilCreateRpc,
+  WsUniversalChannelUpdateRpc,
+  WsUniversalChannelRemoveRpc,
+  WsUniversalChannelMessagesRpc,
+  WsUniversalChannelSendRpc,
+  WsUniversalChannelStopRpc,
+  WsUniversalChannelContinueRpc,
+  WsUniversalChannelsSubscribeRpc,
+  WsUniversalInboxSubscribeRpc,
+  WsUniversalInboxMarkSeenRpc,
+  WsUniversalInboxStopRunRpc,
+  WsUniversalBriefOfferRpc,
+  WsUniversalBriefDecideRpc,
+  WsUniversalSetupFindsRpc,
+  WsUniversalSetupFinishRpc,
+  WsUniversalAppsStatusRpc,
+  WsUniversalAppsSetKeyRpc,
+  WsUniversalAppsRemoveKeyRpc,
+  WsUniversalAppsCatalogRpc,
+  WsUniversalAppsConnectRpc,
+  WsUniversalAppsDisconnectRpc,
+  WsUniversalAppsMcpAddRpc,
+  WsUniversalAppsMcpTestRpc,
+  WsUniversalAppsMcpRemoveRpc,
+  WsUniversalAppsDecideRpc,
+  WsUniversalAppRequestsSubscribeRpc,
+  WsUniversalBotHandoffsListRpc,
+  WsUniversalBotHandoffsSubscribeRpc,
+  WsUniversalBotDesignerEnsureRpc,
+  WsUniversalBotFactoryRequestsSubscribeRpc,
+  WsUniversalBotFactoryDecideRpc,
+  WsUniversalUpdatesStatusRpc,
+  WsUniversalUpdatesSubscribeRpc,
+  WsUniversalUpdatesConfigureRpc,
+  WsUniversalUpdatesInstallHomeRpc,
+  WsUniversalUpdatesStartRpc,
+  WsUniversalUpdatesCancelRpc,
+  WsUniversalUpdatesRollbackRpc,
+  WsUniversalUpdatesDismissOutcomeRpc,
+  WsUniversalBotRemoveThreadRpc,
+  WsUniversalListRpc,
+  WsUniversalRecordsSubscribeRpc,
+  WsUniversalDecideRpc,
+  WsUniversalImportRpc,
+  WsUniversalExportRpc,
   WsIssuesListRpc,
   WsIssuesDetailRpc,
   WsIssuesCommentsRpc,

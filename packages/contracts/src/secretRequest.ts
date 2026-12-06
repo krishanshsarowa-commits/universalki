@@ -14,6 +14,11 @@ export function secretRequestPageUrl(value: string): URL | null {
   }
 }
 
+export function browserSecretOrigin(value: string | undefined): string | null {
+  const url = value === undefined ? null : secretRequestPageUrl(value);
+  return url?.protocol === "https:" && !url.username && !url.password ? url.origin : null;
+}
+
 /** Server stores the value under a one-use SecretRef; the thread learns only status. */
 export const SecretRequestAnswerInput = Schema.Struct({
   threadId: ThreadId,
@@ -43,6 +48,10 @@ export const SECRET_REQUEST_UNSAVED_NOTE = {
 } as const;
 
 const SECRET_REQUEST_FAILURE_MESSAGES = {
+  insecure_transport:
+    "Nothing was sent: keys go to your PC only over Tailscale HTTPS. Turn Tailscale on and try again, or answer on the PC.",
+  answer_unconfirmed: "The PC didn't confirm the answer. Check the connection and try again.",
+  invalid_browser_origin: "A private browser password requires an HTTPS sign-in page.",
   load_failed: "Could not load the secret request.",
   not_found: "This secret request no longer exists.",
   already_answered: "This secret request was already answered.",

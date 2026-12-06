@@ -75,6 +75,16 @@ import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import * as ProjectHandlers from "./toolkits/project/handlers.ts";
 import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
+import { UniversalToolkit } from "./toolkits/universal/tools.ts";
+import { AppsToolkit } from "./toolkits/apps/tools.ts";
+import { DesignerToolkit } from "./toolkits/designer/tools.ts";
+import { HandoffsToolkit } from "./toolkits/handoffs/tools.ts";
+import { InboxToolkit } from "./toolkits/inbox/tools.ts";
+import * as UniversalHandlers from "./toolkits/universal/handlers.ts";
+import * as AppsHandlers from "./toolkits/apps/handlers.ts";
+import * as DesignerHandlers from "./toolkits/designer/handlers.ts";
+import * as HandoffsHandlers from "./toolkits/handoffs/handlers.ts";
+import * as InboxHandlers from "./toolkits/inbox/handlers.ts";
 import * as AttachmentHandlers from "./toolkits/attachment/handlers.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
 import { WorkflowToolkit } from "./toolkits/workflow/tools.ts";
@@ -1492,6 +1502,20 @@ export const layerAttachmentToolkit = toolkitRegistration(
   AttachmentHandlers.layer,
 );
 
+export const layerUniversalToolkit = toolkitRegistration(UniversalToolkit, UniversalHandlers.layer);
+
+/** Connected apps for bots. Every call is checked against the calling bot. */
+export const layerAppsToolkit = toolkitRegistration(AppsToolkit, AppsHandlers.layer);
+
+/** Built-in Bot Designer factory and read-only fleet checkup tools. */
+export const layerDesignerToolkit = toolkitRegistration(DesignerToolkit, DesignerHandlers.layer);
+
+/** Bot-to-bot discovery and handoffs. Scoped to bot threads with loop and depth guards. */
+export const layerHandoffsToolkit = toolkitRegistration(HandoffsToolkit, HandoffsHandlers.layer);
+
+/** The Inbox for bots, one line per item. Every call is checked against the calling bot. */
+export const layerInboxToolkit = toolkitRegistration(InboxToolkit, InboxHandlers.layer);
+
 export const layerPullRequestsToolkit = toolkitRegistration(
   PullRequestsToolkit,
   PullRequestsHandlers.layer,
@@ -1545,6 +1569,11 @@ export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE,
 
 /** Every tool the T3 MCP server advertises. AgentContextBudget.test.ts measures this set. */
 export const layerTools = Layer.mergeAll(
+  layerUniversalToolkit,
+  layerAppsToolkit,
+  layerDesignerToolkit,
+  layerHandoffsToolkit,
+  layerInboxToolkit,
   layerPreviewToolkit,
   layerOrchestratorToolkit,
   layerThreadToolkit,

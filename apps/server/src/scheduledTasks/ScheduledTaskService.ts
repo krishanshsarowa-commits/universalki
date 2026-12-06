@@ -49,7 +49,13 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import {
+  BOT_THREAD_PREFIX,
+  botIdOfProject,
+  isBotProjectId,
+} from "@t3tools/shared/universal/chatWorkspace";
 
+import { botThreadName } from "../universal/workspace.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as Metrics from "../observability/Metrics.ts";
@@ -60,8 +66,15 @@ import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
+import { UniversalModelChoice } from "../universal/UniversalModelChoice.ts";
+import { universalUpdateDrain } from "../universal/UniversalUpdateDrain.ts";
 import { latestRootProviderFailure } from "@t3tools/shared/orchestrationV2ThreadError";
-import { isMissedFixedTimeRun, isSameSchedule, nextScheduledRunAt } from "./Schedule.ts";
+import {
+  BOT_MISSED_FIXED_TIME_GRACE_MS,
+  isMissedFixedTimeRun,
+  isSameSchedule,
+  nextScheduledRunAt,
+} from "./Schedule.ts";
 import {
   redactHeaders,
   redactQuery,
@@ -118,6 +131,8 @@ const LEGACY_DELIVERY_OUTCOMES: ReadonlySet<string> = new Set([
 
 interface WebhookOrigin {
   readonly relayHookBaseUrl: string | null;
+  /** This server on this computer. A bot's automation can use it with no remote access set up. */
+  readonly localHttpBase?: string | undefined;
 }
 
 const ENDPOINT_KEY = /^[0-9a-f]{16}$/;
@@ -204,6 +219,9 @@ const decodeWorkspaceStrategyJson = Schema.decodeUnknownEffect(
 const decodeModelSelectionJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ScheduledTask.fields.modelSelection),
 );
+const encodeModelSelectionJson = Schema.encodeSync(
+  Schema.fromJsonString(ScheduledTask.fields.modelSelection),
+);
 const HeadersJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String));
 const MissingFieldsJson = Schema.fromJsonString(Schema.Array(Schema.String));
 const decodeHeadersJson = Schema.decodeUnknownOption(HeadersJson);
@@ -284,6 +302,14 @@ export class ScheduledTaskService extends Context.Service<
     ) => Effect.Effect<ScheduledTaskDeleteResult, ScheduledTaskError>;
     /** Deletes only tasks that still target this thread, including their webhook deliveries. */
     readonly deleteForThread: (threadId: ThreadId) => Effect.Effect<void, ScheduledTaskError>;
+    /** Deletes every task in a project, for a bot being deleted. Unbound tasks outlive their threads. */
+    readonly deleteForProject: (projectId: ProjectId) => Effect.Effect<void, ScheduledTaskError>;
+    /** A bot's automations run as the bot does, so they follow its permission and model. */
+    readonly syncProjectDefaults: (input: {
+      readonly projectId: ProjectId;
+      readonly runtimeMode: ScheduledTask["runtimeMode"];
+      readonly modelSelection: ScheduledTask["modelSelection"] | null;
+    }) => Effect.Effect<void, ScheduledTaskError>;
     /** Points tasks bound to these threads at the project the threads moved to. */
     readonly moveThreadTasks: (input: {
       readonly threadIds: ReadonlyArray<ThreadId>;
@@ -396,14 +422,21 @@ function webhookPath(taskId: string, token: string): string {
 }
 
 function webhookEndpoint(
-  row: Pick<ScheduledTaskRow, "task_id" | "webhook_token" | "webhook_secret">,
+  row: Pick<ScheduledTaskRow, "task_id" | "project_id" | "webhook_token" | "webhook_secret">,
   origin: WebhookOrigin | null,
 ): ScheduledTask["webhook"] {
   if (row.webhook_token === null) return undefined;
   const base = origin?.relayHookBaseUrl ?? null;
+  const path = webhookPath(row.task_id, row.webhook_token);
+  const local = isBotProjectId(row.project_id) ? (origin?.localHttpBase ?? null) : null;
   return {
-    path: webhookPath(row.task_id, row.webhook_token),
-    url: base === null ? null : `${base}/${encodeURIComponent(row.task_id)}/${row.webhook_token}`,
+    path,
+    url:
+      base !== null
+        ? `${base}/${encodeURIComponent(row.task_id)}/${row.webhook_token}`
+        : local === null
+          ? null
+          : `${local}${path}`,
     hasSecret: row.webhook_secret !== null,
   };
 }
@@ -498,6 +531,8 @@ export const layer = Layer.effect(
     const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
     const secretRequests = yield* SecretRequests.SecretRequests;
     const scheduler = yield* Scheduler.Scheduler;
+    // UniversalKi: optional, so the service runs without bots (tests, and before Bots start).
+    const modelChoice = yield* Effect.serviceOption(UniversalModelChoice);
     const readWebhookOrigin = yield* ScheduledTaskWebhookOrigin;
     const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
     const webhookPolicyOrganization = ManagedPolicy.deniedBy(managedPolicy, "webhookTasks");
@@ -987,6 +1022,20 @@ export const layer = Layer.effect(
       const startedAt = yield* localNow;
       const startedAtIso = iso(startedAt);
       const run = Effect.gen(function* () {
+        if (universalUpdateDrain.isDraining(DateTime.toEpochMillis(startedAt))) {
+          if (webhook !== undefined) {
+            return yield* new WebhookDeliverySkipped({
+              reason: "UniversalKi is draining active work for a local update.",
+            });
+          }
+          if (trigger === "manual") {
+            return yield* taskError(
+              "UniversalKi is updating and waiting for active runs to finish. Try again after the update completes.",
+              { taskId: task.id },
+            );
+          }
+          return { task, threadId: null, dispatchFailed: false };
+        }
         // Re-read stale poll snapshots so deleted, paused or postponed tasks cannot fire.
         const active = yield* findTask(task.id);
         if (active === null) {
@@ -1083,6 +1132,14 @@ export const layer = Layer.effect(
         const messageId = MessageId.make(`scheduled-task-message:${fireKey}`);
         const prompt = webhook?.prompt ?? active.prompt;
         const threadMode = scheduledTaskThreadMode(active);
+        // UniversalKi: a bot's own model gives way to a backup while it rests after a limit.
+        const chosenModel =
+          isBotProjectId(active.projectId) && Option.isSome(modelChoice)
+            ? yield* modelChoice.value.forProject(active.projectId, active.modelSelection)
+            : active.modelSelection;
+        const modelChanged =
+          chosenModel.instanceId !== active.modelSelection.instanceId ||
+          chosenModel.model !== active.modelSelection.model;
 
         // A bound thread can move to another project (No project to a project) while
         // this fires. Follow it; one move needs at most two retries. Same ids replay safely.
@@ -1100,6 +1157,7 @@ export const layer = Layer.effect(
               scheduledTaskId: active.id,
               text: prompt,
               attachments: [],
+              ...(modelChanged ? { modelSelection: chosenModel } : {}),
               mode: "queue",
               ...(threadMode === "fresh_session" ? { freshContext: true } : {}),
               createdBy: active.createdBy,
@@ -1121,6 +1179,8 @@ export const layer = Layer.effect(
               }),
             );
 
+        // A bot's threads are told apart by their id, so a run's new thread needs the same prefix.
+        const botId = botIdOfProject(active.projectId);
         // Capture defects and interrupts too so dispatch failures still reach markCompleted.
         const result =
           active.threadId === null
@@ -1128,9 +1188,16 @@ export const layer = Layer.effect(
                 threadLaunch
                   .launch({
                     commandId,
+                    ...(botId === undefined
+                      ? {}
+                      : {
+                          threadId: ThreadId.make(
+                            `${BOT_THREAD_PREFIX}${botThreadName(botId, fireKey)}`,
+                          ),
+                        }),
                     projectId: active.projectId,
                     title: active.title,
-                    modelSelection: active.modelSelection,
+                    modelSelection: chosenModel,
                     runtimeMode: active.runtimeMode,
                     interactionMode: active.interactionMode,
                     workspaceStrategy: active.workspaceStrategy,
@@ -1347,7 +1414,12 @@ export const layer = Layer.effect(
           due,
           ({ task, dueAt }) =>
             Effect.suspend(() =>
-              isMissedFixedTimeRun(task.schedule, dueAt, now)
+              isMissedFixedTimeRun(
+                task.schedule,
+                dueAt,
+                now,
+                isBotProjectId(task.projectId) ? BOT_MISSED_FIXED_TIME_GRACE_MS : undefined,
+              )
                 ? rescheduleMissedRun(
                     task,
                     now,
@@ -1587,11 +1659,13 @@ export const layer = Layer.effect(
               return { token, secret, secretChanged };
             })
           : { token: null, secret: null, secretChanged: true };
-      // A folder that is not a Git repository, Scratch included, cannot hold a worktree.
+      // All of a bot's work happens in its own folder, which is not a repository. A folder that is
+      // not a Git repository, Scratch included, cannot hold a worktree.
       const workspaceStrategy: ScheduledTask["workspaceStrategy"] =
-        input.workspaceStrategy.type === "worktree" &&
-        ((yield* managedFolders.isScratchProject(input.projectId)) ||
-          (yield* threadLaunch.isNonGitProject(input.projectId)))
+        isBotProjectId(input.projectId) ||
+        (input.workspaceStrategy.type === "worktree" &&
+          ((yield* managedFolders.isScratchProject(input.projectId)) ||
+            (yield* threadLaunch.isNonGitProject(input.projectId))))
           ? { type: "root" }
           : input.workspaceStrategy;
       const scheduleUnchanged =
@@ -1750,6 +1824,55 @@ export const layer = Layer.effect(
         discard: true,
       });
       if (removed.length > 0) yield* notifyChanged;
+    });
+
+    const deleteForProject = Effect.fn("ScheduledTaskService.deleteForProject")(function* (
+      projectId: ProjectId,
+    ) {
+      const removed = yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            yield* sql`
+            DELETE FROM scheduled_task_webhook_deliveries
+            WHERE task_id IN (SELECT task_id FROM scheduled_tasks WHERE project_id = ${projectId})
+          `;
+            return yield* sql<{ task_id: ScheduledTaskId }>`
+            DELETE FROM scheduled_tasks WHERE project_id = ${projectId} RETURNING task_id
+          `;
+          }),
+        )
+        .pipe(
+          Effect.mapError((cause) =>
+            taskError("Could not delete the project's schedule tasks.", { cause }),
+          ),
+        );
+      yield* Effect.forEach(removed, ({ task_id }) => forgetWebhookTask(task_id), {
+        discard: true,
+      });
+      if (removed.length > 0) yield* notifyChanged;
+    });
+
+    const syncProjectDefaults: ScheduledTaskService["Service"]["syncProjectDefaults"] = Effect.fn(
+      "ScheduledTaskService.syncProjectDefaults",
+    )(function* (input) {
+      const now = yield* localNow;
+      // A model that was cleared leaves the stored one, because a task must always have one.
+      const updated = yield* sql<{ task_id: ScheduledTaskId }>`
+        UPDATE scheduled_tasks
+        SET runtime_mode = ${input.runtimeMode},
+            model_selection_json = COALESCE(
+              ${input.modelSelection === null ? null : encodeModelSelectionJson(input.modelSelection)},
+              model_selection_json
+            ),
+            updated_at = ${iso(now)}
+        WHERE project_id = ${input.projectId}
+        RETURNING task_id
+      `.pipe(
+        Effect.mapError((cause) =>
+          taskError("Could not update the project's schedule tasks.", { cause }),
+        ),
+      );
+      if (updated.length > 0) yield* notifyChanged;
     });
 
     const moveThreadTasks: ScheduledTaskService["Service"]["moveThreadTasks"] = Effect.fn(
@@ -2704,6 +2827,8 @@ export const layer = Layer.effect(
       setEnabled,
       delete: deleteTask,
       deleteForThread,
+      deleteForProject,
+      syncProjectDefaults,
       moveThreadTasks,
       runNow,
       rotateWebhookToken,

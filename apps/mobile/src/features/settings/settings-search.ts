@@ -28,6 +28,14 @@ const SETTINGS_SEARCH_TERMS = {
     msg("live activity", { $context: "settings search keyword" }),
     msg("agent activity", { $context: "settings search keyword" }),
   ],
+  SettingsAlerts: [
+    msg("notifications", { $context: "settings search keyword" }),
+    msg("background", { $context: "settings search keyword" }),
+    msg("battery", { $context: "settings search keyword" }),
+    msg("lock screen", { $context: "settings search keyword" }),
+    msg("waiting", { $context: "settings search keyword" }),
+    msg("boot", { $context: "settings search keyword" }),
+  ],
   SettingsAppearance: [
     msg("theme", { $context: "settings search keyword" }),
     msg("dark mode", { $context: "settings search keyword" }),

@@ -12,6 +12,7 @@ import {
   EnvironmentId,
   PreviewTabId,
   ProviderInstanceId,
+  SecretRef,
   ThreadId,
   type PreviewAutomationLoadError,
   type PreviewAutomationResizeResult,
@@ -38,6 +39,7 @@ import { beforeEach, expect, vi } from "vite-plus/test";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Broker from "../mcp/PreviewAutomationBroker.ts";
+import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as DesktopChannel from "./DesktopBrowserChannel.ts";
 import * as Manager from "./Manager.ts";
 import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
@@ -651,7 +653,8 @@ it.effect("preview_open reports its navigation timeout instead of the request bu
       const { broker, tabId } = yield* ready;
       const manager = yield* Manager.PreviewManager;
       initialNavigation = async () => {
-        throw Object.assign(new Error("page.goto: Timeout 15000ms exceeded."), {
+        // UniversalKi gives a page 25 s to load (NAVIGATION_TIMEOUT_MS), not upstream's 15 s.
+        throw Object.assign(new Error("page.goto: Timeout 25000ms exceeded."), {
           name: "TimeoutError",
         });
       };
@@ -670,9 +673,9 @@ it.effect("preview_open reports its navigation timeout instead of the request bu
 
       expect(error).toMatchObject({
         _tag: "PreviewAutomationTimeoutError",
-        timeoutMs: 15_000,
+        timeoutMs: 25_000,
       });
-      expect(error.message).toBe("Preview automation open timed out after 15000ms.");
+      expect(error.message).toBe("Preview automation open timed out after 25000ms.");
       // The failed open returned no tabId, so its tab must not linger and block later opens.
       const { sessions } = yield* manager.list({ threadId: scope.thread.threadId });
       expect(sessions.map((session) => session.tabId)).toEqual([tabId]);
@@ -4603,6 +4606,137 @@ it.effect("a popup opens in its opener's appearance", () =>
       expect(event.snapshot.colorScheme).toBe("dark");
     }),
   ).pipe(Effect.provide(layer)),
+);
+
+it.live("leaves the tab with the agent when a taken password never reached the page", () =>
+  Effect.gen(function* () {
+    const native = yield* Effect.acquireRelease(
+      Effect.promise(() => chromium.launch({ headless: true })),
+      (browser) => Effect.promise(() => browser.close()),
+    );
+    const context = yield* Effect.promise(() => native.newContext());
+    const origin = "https://signin.example.invalid";
+    yield* Effect.promise(() =>
+      context.route(origin + "/", (route) =>
+        route.fulfill({ contentType: "text/html", body: '<input id="password" type="password">' }),
+      ),
+    );
+    realContextOverride = context;
+    // The field stops being a password field while the value is being taken.
+    const consumeForBrowser = vi.fn(() =>
+      Effect.promise(async () => {
+        await context
+          .pages()[0]!
+          .locator("#password")
+          .evaluate((node) =>
+            (node as unknown as { setAttribute(name: string, value: string): void }).setAttribute(
+              "type",
+              "text",
+            ),
+          );
+        return "dummy-password";
+      }),
+    );
+    yield* Effect.gen(function* () {
+      const { broker, tabId } = yield* ready;
+      yield* broker.invoke({ scope, tabId, operation: "navigate", input: { url: origin + "/" } });
+      const failed = yield* broker
+        .invoke<undefined>({
+          scope,
+          tabId,
+          operation: "type",
+          input: { locator: "#password", secretRef: SecretRef.make("secret-ref:fixture") },
+        })
+        .pipe(Effect.flip);
+      expect(failed).toMatchObject({ message: expect.stringContaining("could not be filled") });
+      expect(consumeForBrowser).toHaveBeenCalledOnce();
+      expect(
+        yield* Effect.promise(() => context.pages()[0]!.locator("#password").inputValue()),
+      ).toBe("");
+      // Not a private sign-in: the agent keeps its tab.
+      const status = yield* broker.invoke<PreviewAutomationStatus>({
+        scope,
+        tabId,
+        operation: "status",
+        input: {},
+      });
+      expect(status.title ?? "").not.toContain("Finish signing in");
+      yield* broker.invoke({ scope, tabId, operation: "snapshot", input: {} });
+    }).pipe(
+      Effect.provide(
+        ServerBrowser.layerWithSecretRequests.pipe(
+          Layer.provideMerge(dependencies),
+          Layer.provide(Layer.mock(SecretRequests.SecretRequests)({ consumeForBrowser })),
+        ),
+      ),
+    );
+  }).pipe(Effect.scoped),
+);
+
+it.live("fills a one-use password and isolates that tab from agent tools", () =>
+  Effect.gen(function* () {
+    const native = yield* Effect.acquireRelease(
+      Effect.promise(() => chromium.launch({ headless: true })),
+      (browser) => Effect.promise(() => browser.close()),
+    );
+    const context = yield* Effect.promise(() => native.newContext());
+    const origin = "https://signin.example.invalid";
+    yield* Effect.promise(() =>
+      context.route(origin + "/", (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: '<input id="password" type="password">',
+        }),
+      ),
+    );
+    realContextOverride = context;
+    const ref = SecretRef.make("secret-ref:fixture");
+    const consumeForBrowser = vi.fn(() => Effect.succeed("dummy-password"));
+    yield* Effect.gen(function* () {
+      const { broker, tabId } = yield* ready;
+      yield* broker.invoke({ scope, tabId, operation: "navigate", input: { url: origin + "/" } });
+      yield* broker.invoke({
+        scope,
+        tabId,
+        operation: "type",
+        input: { locator: "#password", secretRef: ref },
+      });
+      expect(consumeForBrowser).toHaveBeenCalledExactlyOnceWith({
+        ref,
+        threadId: scope.thread.threadId,
+        origin,
+      });
+      expect(
+        yield* Effect.promise(() => context.pages()[0]!.locator("#password").inputValue()),
+      ).toBe("dummy-password");
+      for (const operation of ["evaluate", "snapshot", "recordingStart"] as const) {
+        const unavailable = yield* broker
+          .invoke<object>({
+            scope,
+            tabId,
+            operation,
+            input: { expression: "document.querySelector('input').value" },
+          })
+          .pipe(Effect.flip);
+        expect(unavailable).toMatchObject({ reason: "humanControl" });
+      }
+      const status = yield* broker.invoke<PreviewAutomationStatus>({
+        scope,
+        tabId,
+        operation: "status",
+        input: {},
+      });
+      expect(status.title).toContain("Finish signing in");
+      expect(JSON.stringify(status)).not.toContain("dummy-password");
+    }).pipe(
+      Effect.provide(
+        ServerBrowser.layerWithSecretRequests.pipe(
+          Layer.provideMerge(dependencies),
+          Layer.provide(Layer.mock(SecretRequests.SecretRequests)({ consumeForBrowser })),
+        ),
+      ),
+    );
+  }).pipe(Effect.scoped),
 );
 
 it.live("a page's title change without navigation reaches its session", () =>

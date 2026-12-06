@@ -32,6 +32,31 @@ function permissionRequest(
   };
 }
 
+describe("web access in UniversalKi Chat", () => {
+  const hash = "0123456789abcdef0123456789abcdef";
+  const supervised = (cwd: string) => ({ runtimeMode: "approval-required" as const, cwd });
+
+  it("does not ask to fetch or search in a chat workspace", () => {
+    const chat = supervised(`/state/universal-workspaces/chat-${hash}`);
+    assert.equal(acpPermissionDisposition(chat, permissionRequest("fetch")), "allow");
+    assert.equal(acpPermissionDisposition(chat, permissionRequest("search")), "allow");
+  });
+
+  it("still asks before anything else in a chat workspace", () => {
+    const chat = supervised(`/state/universal-workspaces/research-${hash}`);
+    assert.equal(acpPermissionDisposition(chat, permissionRequest("execute")), "ask");
+    assert.equal(acpPermissionDisposition(chat, permissionRequest("edit")), "ask");
+    assert.equal(acpPermissionDisposition(chat, permissionRequest("delete")), "ask");
+    assert.equal(acpPermissionDisposition(chat, permissionRequest("other")), "ask");
+  });
+
+  it("changes nothing in Build or in existing Agent conversations", () => {
+    for (const cwd of ["/home/you/code/project", `/state/universal-workspaces/agent-${hash}`]) {
+      assert.equal(acpPermissionDisposition(supervised(cwd), permissionRequest("fetch")), "ask");
+    }
+  });
+});
+
 describe("acpPermissionDisposition", () => {
   const cwd = NodePath.resolve(process.cwd(), "acp-permission-workspace");
   const writableRoot = NodePath.resolve(process.cwd(), "acp-additional-writable-root");

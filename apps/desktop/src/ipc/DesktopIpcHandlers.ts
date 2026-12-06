@@ -88,6 +88,11 @@ import {
 } from "./methods/legacyLocalStorage.ts";
 import { getWslState, setWslBackendEnabled, setWslDistro, setWslOnly } from "./methods/wsl.ts";
 import {
+  getBackgroundState,
+  setKeepRunningInBackground,
+  setStartAtLogin,
+} from "./methods/background.ts";
+import {
   getCliCommandState,
   installCliCommand,
   uninstallCliCommand,
@@ -155,6 +160,10 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(setWslBackendEnabled);
   yield* ipc.handle(setWslDistro);
   yield* ipc.handle(setWslOnly);
+
+  yield* ipc.handle(getBackgroundState);
+  yield* ipc.handle(setKeepRunningInBackground);
+  yield* ipc.handle(setStartAtLogin);
 
   yield* ipc.handle(pickFolder);
   yield* ipc.handle(toLocalBackendPath);

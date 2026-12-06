@@ -158,6 +158,15 @@ import { deriveLayout } from "./lib/layout";
 import { useNativeLayoutMetrics } from "./native/native-layout-metrics";
 import { isPresentedRoute } from "./native/workspace-stack-projection";
 import { workspaceDetailRouter } from "./features/layout/workspace/workspace-detail-selection";
+import { isUniversalKiBuild } from "./universal/universalBuild";
+import { BotScreen } from "./universal/bots/BotScreen";
+import { BotEditorScreen } from "./universal/bots/BotEditorScreen";
+import { BotSkillsScreen } from "./universal/bots/BotSkillsScreen";
+import { ChannelScreen } from "./universal/bots/ChannelScreen";
+import { SaveSkillScreen } from "./universal/waiting/SaveSkillScreen";
+import { AlertsSettingsScreen } from "./universal/alerts/AlertsSettingsScreen";
+import { AutomationsScreen } from "./universal/automations/AutomationsScreen";
+import { AutomationEditorScreen } from "./universal/automations/AutomationEditorScreen";
 
 const settingsPage = () => pageRoute({ itemStyle: "standard" });
 
@@ -165,9 +174,13 @@ const { title: _compactBrandTitle, ...compactBrandHeaderOptions } = getCompactBr
 
 // Resolved in the rendered Navigator's screenOptions so each header title follows the UI language;
 // route options stay plain objects because registerPresentedRoutes reads them at load.
+// UniversalKi pairs with your PCs rather than adding environments.
+const PCS_ROUTE_TITLE = isUniversalKiBuild ? msg("Your PCs") : msg("Environments");
+const PAIR_PC_ROUTE_TITLE = isUniversalKiBuild ? msg("Pair with your PC") : msg("Add Environment");
+
 const ROUTE_TITLES: Readonly<Record<string, string>> = {
   Settings: msg("Settings"),
-  SettingsEnvironments: msg("Environments"),
+  SettingsEnvironments: PCS_ROUTE_TITLE,
   SettingsEnvironmentDetail: msg("Environment"),
   SettingsEnvironmentNewThreads: msg("Threads"),
   SettingsEnvironmentSourceControl: msg("Source control & issues"),
@@ -183,7 +196,8 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsNotifications: msg("Notifications"),
   SettingsThreads: msg("Threads"),
   SettingsAbout: msg("About"),
-  SettingsEnvironmentNew: msg("Add Environment"),
+  SettingsEnvironmentNew: PAIR_PC_ROUTE_TITLE,
+  SettingsAlerts: msg("Alerts"),
   SettingsArchive: msg("Archive", { $context: "noun, settings page of archived threads" }),
   SettingsNavigation: msg("Navigation tabs"),
   SettingsAppearance: msg("Appearance"),
@@ -215,8 +229,16 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   WorkflowRun: msg("Run", { $context: "noun, page title for one workflow run" }),
   SettingsLegal: msg("Legal"),
   ConnectOnboarding: msg("Set up {product}", { product: "T3 Connect" }),
-  Connections: msg("Environments"),
-  ConnectionsNew: msg("Add Environment"),
+  Connections: PCS_ROUTE_TITLE,
+  ConnectionsNew: PAIR_PC_ROUTE_TITLE,
+  // UniversalKi's bot pages.
+  Bot: msg("Bot", { $context: "page title" }),
+  BotEditor: msg("Bot settings"),
+  BotSkills: msg("Skills"),
+  BotChannel: msg("Channel", { $context: "page title" }),
+  BotAutomations: msg("Automations"),
+  BotAutomationEditor: msg("Automation", { $context: "page title" }),
+  SaveSkill: msg("Save as a skill"),
 };
 
 // Thread settings keep the Duo's vertical bar so cancel, search, filter and confirm sit in the
@@ -298,6 +320,12 @@ const SETTINGS_SCREENS = {
   SettingsNotifications: createNativeStackScreen({
     screen: SettingsNotificationsRouteScreen,
     linking: "settings/notifications",
+    options: settingsPage(),
+  }),
+  // UniversalKi: alerts with the app closed (Settings → Alerts).
+  SettingsAlerts: createNativeStackScreen({
+    screen: AlertsSettingsScreen,
+    linking: "settings/alerts",
     options: settingsPage(),
   }),
   SettingsThreads: createNativeStackScreen({
@@ -658,6 +686,44 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: ThreadRouteScreen,
       linking: { path: "threads/:environmentId?/:threadId?", alias: ["new/draft"] },
       options: pageRoute({ duoMinimize: "onScrollUp" }),
+    }),
+    // UniversalKi: a bot's page, editor, skills, and a channel, opened from the Bots tab.
+    Bot: createNativeStackScreen({
+      screen: BotScreen,
+      linking: "bots/:environmentId/:botId",
+      options: pageRoute({ itemStyle: "standard" }),
+    }),
+    BotEditor: createNativeStackScreen({
+      screen: BotEditorScreen,
+      linking: "bots/:environmentId/edit/:botId?",
+      options: pageRoute({ itemStyle: "standard" }),
+    }),
+    BotSkills: createNativeStackScreen({
+      screen: BotSkillsScreen,
+      linking: "bots/:environmentId/:botId/skills",
+      options: pageRoute({ itemStyle: "standard" }),
+    }),
+    BotChannel: createNativeStackScreen({
+      screen: ChannelScreen,
+      linking: "bots/:environmentId/channels/:channelId",
+      options: pageRoute({ itemStyle: "standard" }),
+    }),
+    // UniversalKi: the bots' automations, and one made or changed from the phone.
+    BotAutomations: createNativeStackScreen({
+      screen: AutomationsScreen,
+      linking: "bots/automations",
+      options: pageRoute({ itemStyle: "standard" }),
+    }),
+    BotAutomationEditor: createNativeStackScreen({
+      screen: AutomationEditorScreen,
+      linking: "bots/automations/:environmentId/edit",
+      options: pageRoute({ itemStyle: "standard" }),
+    }),
+    // UniversalKi: a bot's "save how you did this as a skill", opened from Waiting.
+    SaveSkill: createNativeStackScreen({
+      screen: SaveSkillScreen,
+      linking: "waiting/save-skill/:environmentId/:botId",
+      options: pageRoute({ itemStyle: "standard" }),
     }),
     NewTaskProject: createNativeStackScreen({
       screen: NewTaskRouteScreen,

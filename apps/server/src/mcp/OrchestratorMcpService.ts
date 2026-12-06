@@ -1,4 +1,6 @@
+import { childRuntimeMode } from "../universal/childJobs.ts";
 import {
+  browserSecretOrigin,
   CommandId,
   type RunId,
   idleCompactionOf,
@@ -72,6 +74,7 @@ import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2Pe
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
+import { isBotProjectId, isChannelThreadId } from "@t3tools/shared/universal/chatWorkspace";
 import { threadPullRequestUpdatedAtMs } from "@t3tools/shared/threadPullRequests";
 import {
   normalizeThreadPullRequestKey,
@@ -2350,10 +2353,22 @@ const make = Effect.gen(function* () {
     return "main";
   });
 
+  /** A bot only reaches its own automations, whatever project a call names. */
+  const refuseOtherProjectForBot = (
+    parent: Pick<OrchestrationV2ThreadProjection, "thread"> | undefined,
+    projectId: ProjectId,
+  ) =>
+    parent !== undefined &&
+    isBotProjectId(parent.thread.projectId) &&
+    parent.thread.projectId !== projectId
+      ? failure("capability_denied", "A bot can only manage its own automations.")
+      : Effect.void;
+
   const scheduledTaskWorkspaceStrategy = Effect.fn(
     "OrchestratorMcpService.scheduledTaskWorkspaceStrategy",
   )(function* (boundToThread: boolean, projectId: ProjectId) {
-    if (boundToThread) return { type: "root" as const };
+    // A bot's folder is not a repository, and all of its work happens there.
+    if (boundToThread || isBotProjectId(projectId)) return { type: "root" as const };
     const { workspaceRoot } = yield* requireProject(projectId);
     return {
       type: "worktree" as const,
@@ -2459,11 +2474,14 @@ const make = Effect.gen(function* () {
     scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input) {
       const { parent, limits } = yield* loadCaller(scope, ["runs"]);
       const projectId = yield* resolveProjectTarget(parent, input.projectId);
+      yield* refuseOtherProjectForBot(parent, projectId);
       yield* assertLiveCallerForOtherProject(scope, parent, projectId);
       const project = yield* requireProject(projectId);
+      // Nobody reads a channel's private working thread, so a run there would go unseen.
       const bindToCurrentThread =
-        input.bindToCurrentThread ??
-        (parent !== undefined && parent.thread.projectId === projectId);
+        !(parent !== undefined && isChannelThreadId(parent.thread.id)) &&
+        (input.bindToCurrentThread ??
+          (parent !== undefined && parent.thread.projectId === projectId));
       if (bindToCurrentThread && (parent === undefined || parent.thread.projectId !== projectId)) {
         return yield* failure(
           "invalid_request",
@@ -2535,7 +2553,10 @@ const make = Effect.gen(function* () {
     listScheduledTasks: Effect.fn("OrchestratorMcpService.listScheduledTasks")(
       function* (scope, input) {
         const { parent } = yield* loadCaller(scope, []);
-        const projectId = input.projectId ?? parent?.thread.projectId;
+        const projectId =
+          parent !== undefined && isBotProjectId(parent.thread.projectId)
+            ? parent.thread.projectId
+            : (input.projectId ?? parent?.thread.projectId);
         const { tasks } = yield* scheduledTasks
           .list()
           .pipe(
@@ -2558,6 +2579,7 @@ const make = Effect.gen(function* () {
       function* (scope, input) {
         const { parent, limits } = yield* loadCaller(scope, ["runs"]);
         const existing = yield* loadScheduledTask(input.scheduledTaskId, limits);
+        yield* refuseOtherProjectForBot(parent, existing.projectId);
         yield* assertLiveCallerForOtherProject(scope, parent, existing.projectId);
         if (
           input.bindToCurrentThread === true &&
@@ -2585,7 +2607,9 @@ const make = Effect.gen(function* () {
         const threadId =
           input.bindToCurrentThread === undefined
             ? existing.threadId
-            : input.bindToCurrentThread && parent !== undefined
+            : input.bindToCurrentThread &&
+                parent !== undefined &&
+                !isChannelThreadId(parent.thread.id)
               ? parent.thread.id
               : null;
         // Reset the workspace only when the binding flips, so unbinding cannot leave runs in the shared checkout.
@@ -2635,6 +2659,7 @@ const make = Effect.gen(function* () {
       function* (scope, input) {
         const { parent, limits } = yield* loadCaller(scope, ["runs"]);
         const existing = yield* loadScheduledTask(input.scheduledTaskId, limits);
+        yield* refuseOtherProjectForBot(parent, existing.projectId);
         yield* assertLiveCallerForOtherProject(scope, parent, existing.projectId);
         yield* scheduledTasks
           .delete({ id: existing.id })
@@ -2671,6 +2696,15 @@ const make = Effect.gen(function* () {
       }
       const delivery = input.fields === undefined ? input.delivery : "file";
       // A secret the user already pasted needs no card: it goes straight to a file.
+      if (
+        input.delivery === "browser" &&
+        (input.value !== undefined || browserSecretOrigin(input.url) === null)
+      ) {
+        return yield* failure(
+          "invalid_request",
+          "A browser password needs an HTTPS sign-in URL and a secure request card.",
+        );
+      }
       if (input.value !== undefined) {
         if (input.delivery === "secretRef") {
           return yield* failure(
@@ -2713,7 +2747,7 @@ const make = Effect.gen(function* () {
             reason: input.reason,
             ...(input.url === undefined ? {} : { url: input.url }),
             ...(input.placeholder === undefined ? {} : { placeholder: input.placeholder }),
-            ...(delivery === "file" ? { delivery: "file" as const } : {}),
+            ...(delivery === "file" || delivery === "browser" ? { delivery } : {}),
             ...(input.fields === undefined ? {} : { fields: input.fields }),
             secretStatus,
           })
@@ -2982,7 +3016,7 @@ const make = Effect.gen(function* () {
       });
       const runtimeMode = yield* resolveRuntimeMode(
         parent.thread.runtimeMode,
-        input.runtimeMode,
+        childRuntimeMode(parent.thread, input.runtimeMode),
         target,
       );
       const interactionMode = yield* resolveInteractionMode(

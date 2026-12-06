@@ -417,6 +417,10 @@ export const ClientSettingsSchema = Schema.Struct({
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
   ),
+  /** Bots work on their own, so hearing from them is on unless turned off. Build's stays off. */
+  botNotificationMode: NotificationMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed("notifications" as const)),
+  ),
   inAppNotificationsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   diffColorScheme: DiffColorScheme.pipe(
     Schema.withDecodingDefault(Effect.succeed("red-green" as const)),
@@ -724,6 +728,62 @@ export function makeProviderSettingsSchema<const Fields extends Schema.Struct.Fi
     }),
   );
 }
+
+export const UniversalApiVendor = Schema.Literals([
+  "openai",
+  "anthropic",
+  "google",
+  "mistral",
+  "nvidia",
+  "openrouter",
+  "ollama",
+  "custom",
+]);
+export type UniversalApiVendor = typeof UniversalApiVendor.Type;
+
+/** An API-key connection used by UniversalKi Chat. The key itself is a sensitive environment field. */
+export const UniversalApiSettings = makeProviderSettingsSchema(
+  {
+    enabled: Schema.Boolean.pipe(
+      Schema.withDecodingDefault(Effect.succeed(true)),
+      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
+    vendor: UniversalApiVendor.pipe(
+      Schema.withDecodingDefault(Effect.succeed("openai" as const)),
+      Schema.annotateKey({
+        title: "Service",
+        description: "The service this API key belongs to.",
+        providerSettingsForm: {
+          control: "select",
+          options: [
+            { value: "openai", label: "OpenAI" },
+            { value: "anthropic", label: "Anthropic" },
+            { value: "google", label: "Google Gemini" },
+            { value: "mistral", label: "Mistral" },
+            { value: "nvidia", label: "NVIDIA" },
+            { value: "openrouter", label: "OpenRouter" },
+            { value: "ollama", label: "Ollama (on this computer)" },
+            { value: "custom", label: "Other OpenAI-compatible service" },
+          ],
+        },
+      }),
+    ),
+    baseUrl: TrimmedString.pipe(
+      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.annotateKey({
+        title: "API URL",
+        description: "Only needed for Ollama on another address or a compatible service.",
+        providerSettingsForm: { placeholder: "https://example.com/v1", clearWhenEmpty: "omit" },
+      }),
+    ),
+    customModels: Schema.Array(CustomModelSetting).pipe(
+      Schema.withDecodingDefault(Effect.succeed([])),
+      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
+  },
+  { order: ["vendor", "baseUrl"] },
+);
+export type UniversalApiSettings = typeof UniversalApiSettings.Type;
 
 export const CodexSettings = makeProviderSettingsSchema(
   {
@@ -1480,6 +1540,18 @@ export const ServerSettings = Schema.Struct({
   fallbackModelSelection: Schema.NullOr(ModelSelection).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
+  /** UniversalKi Chat's own default model, separate from Build's. */
+  universalChatModelSelection: Schema.NullOr(ModelSelection).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  /** UniversalKi Bots: the model that checks a bot finished its task. Null picks a free one. */
+  universalCheckerModelSelection: Schema.NullOr(ModelSelection).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  /** Signed-in accounts the person chose not to use in Chat. API keys are managed separately. */
+  universalChatExcludedInstances: Schema.Array(ProviderInstanceId).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
   defaultRuntimeMode: RuntimeMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_RUNTIME_MODE)),
   ),
@@ -1941,6 +2013,9 @@ export const ServerSettingsPatch = Schema.Struct({
   defaultModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   defaultRuntimeMode: Schema.optionalKey(RuntimeMode),
   fallbackModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+  universalChatModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+  universalCheckerModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+  universalChatExcludedInstances: Schema.optionalKey(Schema.Array(ProviderInstanceId)),
   /** Replaces each project's override set; null removes it. Omitted providerInstances retains its stored value. */
   projectSettingsOverrides: Schema.optionalKey(
     Schema.Record(
@@ -2122,6 +2197,7 @@ export function requiredScopesForProjectMutation(
 
 export const ClientSettingsPatch = Schema.Struct({
   notificationMode: Schema.optionalKey(NotificationMode),
+  botNotificationMode: Schema.optionalKey(NotificationMode),
   inAppNotificationsEnabled: Schema.optionalKey(Schema.Boolean),
   diffColorScheme: Schema.optionalKey(DiffColorScheme),
   chatWidth: Schema.optionalKey(ChatWidth),

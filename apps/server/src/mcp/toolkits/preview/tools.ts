@@ -1,10 +1,7 @@
 import {
   BrowserNavigationTarget,
-  OrchestratorMcpFailure,
-  ToolActivityIcon,
   PreviewAutomationActInput,
   PreviewAutomationDialogInput,
-  PreviewAutomationError,
   PreviewAutomationEvaluateInput,
   PreviewAutomationNavigateInput,
   PreviewAutomationOpenInput,
@@ -26,33 +23,17 @@ import * as FileSystem from "effect/FileSystem";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
-import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import * as ServerConfig from "../../../config.ts";
-import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
-
-const dependencies = [
-  McpInvocationContext.McpInvocationContext,
-  ThreadManagementService.ThreadManagementService,
-  PreviewAutomationBroker.PreviewAutomationBroker,
-];
-
-const PreviewToolFailure = Schema.Union([PreviewAutomationError, OrchestratorMcpFailure]);
-
-const presentationFields = { toolIcon: Schema.optional(ToolActivityIcon) };
+import {
+  browserTool,
+  dependencies,
+  presentationFields,
+  PreviewToolFailure,
+  safeBrowserTool,
+} from "./toolSchemas.ts";
+import { UNIVERSAL_PREVIEW_TOOLS } from "./universalTools.ts";
 
 const PreviewActionResult = Schema.Struct(presentationFields);
-
-const browserTool = <T extends Tool.Any>(tool: T): T =>
-  tool
-    .annotate(Tool.OpenWorld, true)
-    .annotate(Tool.Destructive, true)
-    .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients) as T;
-
-const safeBrowserTool = <T extends Tool.Any>(tool: T): T =>
-  tool
-    .annotate(Tool.OpenWorld, true)
-    .annotate(Tool.Destructive, false)
-    .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients) as T;
 
 const readonlyBrowserTool = <T extends Tool.Any>(tool: T): T =>
   safeBrowserTool(tool).annotate(Tool.Readonly, true).annotate(Tool.Idempotent, true) as T;
@@ -104,7 +85,7 @@ const PreviewDialogTool = browserTool(
 const PreviewNavigateTool = safeBrowserTool(
   Tool.make("preview_navigate", {
     description:
-      "Navigate the chosen tab. Pass `url` for a website, or `target:{kind:'environment-port',port}` for a dev server. Exactly one of `url` and `target`.",
+      "Navigate the chosen tab (opens a tab automatically if none exists yet). Pass `url` for a website, or `target:{kind:'environment-port',port}` for a dev server. Exactly one of `url` and `target`.",
     parameters: PreviewAutomationNavigateInput,
     success: PreviewAutomationStatus,
     failure: PreviewToolFailure,
@@ -168,7 +149,7 @@ export const PreviewSnapshotTool = safeBrowserTool(
 const PreviewActTool = browserTool(
   Tool.make("preview_act", {
     description:
-      "Act on the chosen tab. Target with `locator='aria-ref=<ref>'` from `preview_snapshot`; `x` and `y` go together. `timeoutMs` defaults to 15000. click: `button`, `clickCount` 1 to 3. type: literal `text`, `clear=true` replaces it. hover: shows menus or tooltips. select: `values` in one native <select>, by value or label; for a custom dropdown, click it open, then click the option. drag: `source` onto `target`. upload: absolute `paths` answer the file picker `preview_status` reports, [] cancels it, or a `locator` sets an <input type=file>. press: one `key`, such as 'Enter', with `modifiers`, to the focused element; click a field first to focus it. scroll: the tab, or one container with a locator; positive `deltaY` scrolls down, positive `deltaX` right.",
+      "Act on the chosen tab. Target with `locator='aria-ref=<ref>'` from `preview_snapshot`; `x` and `y` go together. `timeoutMs` defaults to 15000. click: `button`, `clickCount` 1 to 3. type: literal `text`, `clear=true` replaces it. For private sign-in, use `secretRef` from a browser-delivery request and a password-field locator. The owner then finishes in the browser viewer. hover: shows menus or tooltips. select: `values` in one native <select>, by value or label; for a custom dropdown, click it open, then click the option. drag: `source` onto `target`. upload: absolute `paths` answer the file picker `preview_status` reports, [] cancels it, or a `locator` sets an <input type=file>. press: one `key`, such as 'Enter', with `modifiers`, to the focused element; click a field first to focus it. scroll: the tab, or one container with a locator; positive `deltaY` scrolls down, positive `deltaX` right.",
     parameters: PreviewAutomationActInput,
     success: Schema.Union([
       Schema.Struct({ ...PreviewAutomationSelectResult.fields, ...presentationFields }),
@@ -241,6 +222,7 @@ export const PreviewToolkit = Toolkit.make(
   PreviewActTool,
   PreviewEvaluateTool,
   PreviewWaitForTool,
+  ...UNIVERSAL_PREVIEW_TOOLS,
   PreviewRecordingStartTool,
   PreviewRecordingStopTool,
 );
@@ -255,6 +237,7 @@ export const PreviewStandardToolkit = Toolkit.make(
   PreviewActTool,
   PreviewEvaluateTool,
   PreviewWaitForTool,
+  ...UNIVERSAL_PREVIEW_TOOLS,
   PreviewRecordingStartTool,
   PreviewRecordingStopTool,
 );

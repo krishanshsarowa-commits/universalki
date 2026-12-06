@@ -23,6 +23,7 @@ import {
   SHOWCASE_AVAILABLE_CLOUD_ENVIRONMENTS,
   SHOWCASE_CONNECTED_CLOUD_ENVIRONMENTS,
 } from "../showcase/showcaseEnvironmentRows";
+import { PAIR_PC_LABEL, PCS_TITLE } from "../../universal/universalBuild";
 
 const SHOWCASE_ENABLED = process.env.EXPO_PUBLIC_SHOWCASE === "1";
 
@@ -93,7 +94,7 @@ export function SettingsEnvironmentsRouteScreen() {
 
   return (
     <SettingsScreen
-      title={gt("Environments")}
+      title={PCS_TITLE}
       refresh={
         relaySession
           ? {
@@ -105,7 +106,7 @@ export function SettingsEnvironmentsRouteScreen() {
       }
       actions={[
         {
-          accessibilityLabel: gt("Add environment"),
+          accessibilityLabel: PAIR_PC_LABEL,
           icon: "plus",
           tintColor: headerIconColor,
           onPress: () => navigation.navigate("SettingsEnvironmentNew"),

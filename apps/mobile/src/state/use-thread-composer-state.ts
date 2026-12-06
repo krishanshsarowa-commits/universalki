@@ -958,11 +958,7 @@ export function useThreadComposerState(input: {
       return resolve(msg("Side chats are not ready yet. Try again in a moment."));
     }
     if (serverConfig.environment.capabilities.sideChats !== true) {
-      return resolve(
-        msg("Update this environment's {product} server to use side chats.", {
-          product: "T3 Code",
-        }),
-      );
+      return resolve(msg("Update the app on this environment's computer to use side chats."));
     }
     if (selectedThreadCreation !== null) {
       return resolve(msg("Side chats start after the first message."));

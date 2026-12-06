@@ -172,7 +172,7 @@ function HostedPromptLinkLanding({
           </AlertTitle>
           <AlertDescription>
             {gt(
-              "{count, plural, one {T3 Code removed {count} hidden character. Read the prompt before you send it.} other {T3 Code removed {count} hidden characters. Read the prompt before you send it.}}",
+              "{count, plural, one {UniversalKi removed {count} hidden character. Read the prompt before you send it.} other {UniversalKi removed {count} hidden characters. Read the prompt before you send it.}}",
               { count: prompt.hiddenCharacters },
             )}
           </AlertDescription>
@@ -196,7 +196,7 @@ function HostedPromptLinkLanding({
           </Button>
         ) : null}
         <Button variant="ghost" render={<a href={DESKTOP_DOWNLOAD_URL} />}>
-          <T>Get T3 Code</T>
+          <T>Get UniversalKi</T>
         </Button>
       </div>
       <label className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">

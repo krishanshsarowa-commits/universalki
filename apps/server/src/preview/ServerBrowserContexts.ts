@@ -156,6 +156,9 @@ export class ServerBrowserContexts {
       env,
       args: [
         "--disable-gpu",
+        "--disable-dev-shm-usage",
+        "--disable-background-timer-throttling",
+        "--disable-renderer-backgrounding",
         "--force-device-scale-factor=2",
         "--disable-blink-features=AutomationControlled",
         ...(userAgent ? [`--user-agent=${userAgent}`] : []),

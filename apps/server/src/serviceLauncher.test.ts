@@ -1472,6 +1472,8 @@ if (context.update?.status === "pending") {
       const envPath = path.join(root, SERVICE_ENV_FILE);
       yield* fs.writeFileString(envPath, "T3CODE_TEST_SERVICE_TOKEN=initial\n");
       vi.stubEnv("T3CODE_HOME", root);
+      // The service's explicit home must win over an ambient value.
+      vi.stubEnv("UNIVERSALKI_HOME", "/ambient-home-must-not-be-used");
       vi.stubEnv("T3CODE_TEST_SERVICE_TOKEN", "inherited");
       yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllEnvs()));
       yield* fs.makeDirectory(path.dirname(databasePath), { recursive: true });
@@ -1482,6 +1484,7 @@ import { appendFileSync, writeFileSync } from "node:fs";
 const context = JSON.parse(process.env.T3_SERVICE_LAUNCHER_CONTEXT);
 appendFileSync(${JSON.stringify(observationsPath)}, JSON.stringify({
   token: process.env.T3CODE_TEST_SERVICE_TOKEN,
+  home: process.env.UNIVERSALKI_HOME,
   update: context.update?.status ?? "active",
 }) + "\\n");
 if (context.update?.status === "pending") {
@@ -1542,9 +1545,9 @@ if (context.update?.status === "pending") {
         .split("\n")
         .map((line) => JSON.parse(line));
       assert.deepEqual(observations, [
-        { token: "initial", update: "active" },
-        { token: "initial", update: "pending" },
-        { token: "initial", update: "rolled-back" },
+        { token: "initial", home: root, update: "active" },
+        { token: "initial", home: root, update: "pending" },
+        { token: "initial", home: root, update: "rolled-back" },
       ]);
       assert.equal((yield* HostProcess.Environment).T3CODE_TEST_SERVICE_TOKEN, "inherited");
       assert.equal(yield* fs.readFileString(envPath), "T3CODE_TEST_SERVICE_TOKEN=changed\n");

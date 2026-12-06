@@ -1,8 +1,9 @@
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
+import { readLastMode } from "../universal/mode";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { isElectron } from "../env";
@@ -47,7 +48,9 @@ function IndexDraftLanding() {
 
   const mostRecentProject =
     sortScopedProjectsForSidebar(
-      projects.filter((project) => project.archivedAt == null),
+      projects.filter(
+        (project) => project.archivedAt == null && !project.id.startsWith("universal-project:"),
+      ),
       threads,
       "updated_at",
     )[0] ?? null;
@@ -122,5 +125,17 @@ function DraftStartError({ onRetry }: { readonly onRetry: () => void }) {
 }
 
 export const Route = createFileRoute("/_chat/")({
+  // First launch and returning Chat users land in Chat. Choosing Build writes the mode first.
+  beforeLoad: () => {
+    const lastMode = readLastMode();
+    if (lastMode === "chat") {
+      throw redirect({
+        to: "/universal/$section",
+        params: { section: "chat" },
+        replace: true,
+      });
+    }
+    if (lastMode === "bots") throw redirect({ to: "/bots", replace: true });
+  },
   component: ChatIndexRouteView,
 });

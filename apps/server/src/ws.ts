@@ -1,4 +1,22 @@
-import { GitCommandError, OrchestrationDispatchCommandError } from "@t3tools/contracts";
+import * as UniversalBotDesigner from "./universal/UniversalBotDesigner.ts";
+import * as UniversalBots from "./universal/UniversalBots.ts";
+import * as UniversalChannels from "./universal/UniversalChannels.ts";
+import * as UniversalApps from "./universal/UniversalApps.ts";
+import * as UniversalHandoffs from "./universal/UniversalHandoffs.ts";
+import * as UniversalInbox from "./universal/UniversalInbox.ts";
+import * as UniversalLocalUpdater from "./universal/UniversalLocalUpdater.ts";
+import * as UniversalMemoryArchive from "./universal/UniversalMemoryArchive.ts";
+import * as UniversalMemoryReview from "./universal/UniversalMemoryReview.ts";
+import * as UniversalSetup from "./universal/UniversalSetup.ts";
+import * as UniversalSkillDrafts from "./universal/UniversalSkillDrafts.ts";
+import * as UniversalConversations from "./universal/UniversalConversations.ts";
+import * as UniversalService from "./universal/UniversalService.ts";
+import * as UniversalStore from "./universal/UniversalStore.ts";
+import {
+  GitCommandError,
+  OrchestrationDispatchCommandError,
+  SecretRequestError,
+} from "@t3tools/contracts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
@@ -39,6 +57,7 @@ import {
   type AuthEnvironmentScope,
   ProviderDriverKind,
   type ScheduledTaskListResult,
+  UniversalError,
   WorkflowRequestError,
   AuthSessionId,
   ClientConnectionMethod,
@@ -290,6 +309,7 @@ import * as VcsProjectConfig from "./vcs/VcsProjectConfig.ts";
 import * as PairingGrantStore from "./auth/PairingGrantStore.ts";
 import * as SessionStore from "./auth/SessionStore.ts";
 import { failEnvironmentAuthInvalid, failEnvironmentInternal } from "./auth/http.ts";
+import { resolveClientIpAddress, resolveSecretAnswerRoute } from "./auth/utils.ts";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import { isNetworkPath } from "@t3tools/shared/path";
 import * as RelayClient from "@t3tools/shared/relayClient";
@@ -751,12 +771,16 @@ type SplitWsRpc = Extract<
   ServerWsRpc,
   { readonly _tag: `${(typeof SPLIT_WS_RPC_PREFIXES)[number]}.${string}` }
 >;
+type UniversalWsRpc = Extract<ServerWsRpc, { readonly _tag: `universal.${string}` }>;
 const isSplitWsRpc = (rpc: ServerWsRpc): rpc is SplitWsRpc =>
   SPLIT_WS_RPC_PREFIXES.some((prefix) => rpc._tag.startsWith(`${prefix}.`));
-const isOtherWsRpc = (rpc: ServerWsRpc): rpc is Exclude<ServerWsRpc, SplitWsRpc> =>
-  !isSplitWsRpc(rpc);
+const isUniversalWsRpc = (rpc: ServerWsRpc): rpc is UniversalWsRpc =>
+  rpc._tag.startsWith("universal.");
+const isOtherWsRpc = (rpc: ServerWsRpc): rpc is Exclude<ServerWsRpc, SplitWsRpc | UniversalWsRpc> =>
+  !isSplitWsRpc(rpc) && !isUniversalWsRpc(rpc);
 const serverWsRpcs = Array.from(ServerWsRpcGroup.requests.values());
 const SplitWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isSplitWsRpc));
+const UniversalWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isUniversalWsRpc));
 const OtherWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isOtherWsRpc));
 function toAuthAccessStreamEvent(
   change: Exclude<
@@ -1461,6 +1485,7 @@ export const layerWsRpc = (
   serverBrowser: ServerBrowser.ServerBrowser["Service"],
   reportProfiles: ServerBrowser.ProfileReporter,
   settingsClient: ServerSettings.SettingsClient,
+  secretAnswerRoute: ReturnType<typeof resolveSecretAnswerRoute> = "unavailable",
 ) =>
   Layer.effectContext(
     Effect.gen(function* () {
@@ -1479,6 +1504,20 @@ export const layerWsRpc = (
       const projectStore = yield* ProjectStore.ProjectStoreV2;
       const projectService = yield* ProjectService.ProjectService;
       const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
+      const universal = yield* UniversalService.UniversalService;
+      const universalConversations = yield* UniversalConversations.UniversalConversations;
+      const universalBots = yield* UniversalBots.UniversalBots;
+      const universalBotDesigner = yield* UniversalBotDesigner.UniversalBotDesigner;
+      const universalChannels = yield* UniversalChannels.UniversalChannels;
+      const universalApps = yield* UniversalApps.UniversalApps;
+      const universalHandoffs = yield* UniversalHandoffs.UniversalHandoffs;
+      const universalInbox = yield* UniversalInbox.UniversalInbox;
+      const universalLocalUpdater = yield* UniversalLocalUpdater.UniversalLocalUpdater;
+      const universalMemoryArchive = yield* UniversalMemoryArchive.UniversalMemoryArchive;
+      const universalMemoryReview = yield* UniversalMemoryReview.UniversalMemoryReview;
+      const universalSetup = yield* UniversalSetup.UniversalSetup;
+      const universalSkillDrafts = yield* UniversalSkillDrafts.UniversalSkillDrafts;
+      const universalStore = yield* UniversalStore.UniversalStore;
       const scratchThreadPromotion = yield* ScratchThreadPromotion.ScratchThreadPromotion;
       const eventLoopMonitor = yield* EventLoopMonitor.EventLoopMonitor;
       const threadSearch = yield* ThreadSearch.ThreadSearch;
@@ -1969,6 +2008,7 @@ export const layerWsRpc = (
           secretProviderSettings: true,
           secretReferences: true,
           secretRequestReferences: true,
+          secretRequestSecureRoute: secretAnswerRoute,
           featureFlags: {
             secretProviders: featureFlags.secretProviders,
             tanstackSource: featureFlags.tanstackSource,
@@ -2469,7 +2509,11 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.secretsAnswerRequest]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
-            Effect.andThen(secretRequests.answer(input)),
+            Effect.andThen(
+              input.answer.type !== "decline" && secretAnswerRoute === "unavailable"
+                ? Effect.fail(new SecretRequestError({ reason: "insecure_transport" }))
+                : secretRequests.answer(input),
+            ),
           ),
         [WS_METHODS.agentFeedbackAnswerRequest]: (input) => feedbackStore.answer(input),
         [WS_METHODS.scheduledTasksListWebhookDeliveries]: (input) =>
@@ -3072,6 +3116,118 @@ export const layerWsRpc = (
                 Effect.ignoreCause({ log: true }),
               ),
           }),
+        [WS_METHODS.universalRemove]: (input) =>
+          input.kind === "conversation"
+            ? universalConversations.remove(input.id)
+            : universal.remove(input),
+        [WS_METHODS.universalPrepare]: (input) => universalConversations.prepare(input),
+        [WS_METHODS.universalBotCreate]: (input) => universalBots.create(input),
+        [WS_METHODS.universalBotUpdate]: (input) => universalBots.update(input),
+        [WS_METHODS.universalBotRemove]: (input) => universalBots.remove(input.id),
+        [WS_METHODS.universalBotRemoveThread]: (input) => universalBots.removeThread(input),
+        [WS_METHODS.universalBotStartThread]: (input) => universalBots.startThread(input),
+        [WS_METHODS.universalBotEnsureStarter]: (input) => universalBots.ensureStarter(input),
+        [WS_METHODS.universalBotReadNotes]: (input) => universalBots.readNotes(input.id),
+        [WS_METHODS.universalBotWriteNotes]: (input) => universalBots.writeNotes(input),
+        [WS_METHODS.universalBotReadArchive]: (input) =>
+          universalMemoryArchive.readArchive(input.id),
+        [WS_METHODS.universalBotRunLog]: (input) => universalMemoryArchive.listRunLog(input.botId),
+        [WS_METHODS.universalBotWorkflowStart]: (input) =>
+          serverBrowser.startWorkflow(input).pipe(
+            Effect.mapError(
+              (cause) =>
+                new UniversalError({
+                  category:
+                    cause._tag === "ServerBrowserTabNotFoundError" ? "not-found" : "invalid-data",
+                  operation: WS_METHODS.universalBotWorkflowStart,
+                  message: cause.message,
+                  cause,
+                }),
+            ),
+          ),
+        [WS_METHODS.universalBotWorkflowStop]: (input) =>
+          serverBrowser.stopWorkflow(input).pipe(
+            Effect.mapError(
+              (cause) =>
+                new UniversalError({
+                  category:
+                    cause._tag === "ServerBrowserTabNotFoundError" ? "not-found" : "invalid-data",
+                  operation: WS_METHODS.universalBotWorkflowStop,
+                  message: cause.message,
+                  cause,
+                }),
+            ),
+          ),
+        [WS_METHODS.universalBotWorkflowStatus]: (input) => serverBrowser.workflowStatus(input),
+        [WS_METHODS.universalBotLearnedNotes]: (input) =>
+          universalMemoryReview.listNotes(input.botId),
+        [WS_METHODS.universalBotEditLearnedNote]: (input) => universalMemoryReview.editNote(input),
+        [WS_METHODS.universalBotReviewsSubscribe]: (input) =>
+          universalMemoryReview.subscribe(input.threadId),
+        [WS_METHODS.universalBotReviewUndo]: (input) => universalMemoryReview.undo(input),
+        [WS_METHODS.universalBotReviewSeen]: (input) => universalMemoryReview.markSeen(input),
+        [WS_METHODS.universalBotGenerateAvatar]: (input) => universalBots.generateAvatar(input),
+        [WS_METHODS.universalBotUsage]: (input) => universalBots.usage(input.id),
+        [WS_METHODS.universalBotPreviews]: () => universalBots.previews(),
+        [WS_METHODS.universalBotPreviewsSubscribe]: () => universalBots.subscribePreviews(),
+        [WS_METHODS.universalBotSaveAutomation]: (input) => universalBots.saveAutomation(input),
+        [WS_METHODS.universalBotListSkills]: (input) => universalBots.listSkills(input.botId),
+        [WS_METHODS.universalBotReadSkill]: (input) => universalBots.readSkill(input),
+        [WS_METHODS.universalBotSaveSkill]: (input) => universalBots.saveSkill(input),
+        [WS_METHODS.universalBotRemoveSkill]: (input) => universalBots.removeSkill(input),
+        [WS_METHODS.universalBotSetSkillEnabled]: (input) => universalBots.setSkillEnabled(input),
+        [WS_METHODS.universalBotSkillOffer]: (input) => universalSkillDrafts.offer(input),
+        [WS_METHODS.universalBotSkillDraft]: (input) => universalSkillDrafts.draft(input),
+        [WS_METHODS.universalChannelCreate]: (input) => universalChannels.create(input),
+        [WS_METHODS.universalCouncilCreate]: (input) => universalChannels.createCouncil(input),
+        [WS_METHODS.universalChannelUpdate]: (input) => universalChannels.update(input),
+        [WS_METHODS.universalChannelRemove]: (input) => universalChannels.remove(input.id),
+        [WS_METHODS.universalChannelMessages]: (input) => universalChannels.messages(input),
+        [WS_METHODS.universalChannelSend]: (input) => universalChannels.send(input),
+        [WS_METHODS.universalChannelStop]: (input) => universalChannels.stop(input.id),
+        [WS_METHODS.universalChannelContinue]: (input) => universalChannels.keepGoing(input.id),
+        [WS_METHODS.universalChannelsSubscribe]: () => universalChannels.subscribe(),
+        [WS_METHODS.universalAppsStatus]: () => universalApps.status(),
+        [WS_METHODS.universalAppsSetKey]: (input) => universalApps.setKey(input),
+        [WS_METHODS.universalAppsRemoveKey]: () => universalApps.removeKey(),
+        [WS_METHODS.universalAppsCatalog]: (input) => universalApps.catalog(input),
+        [WS_METHODS.universalAppsConnect]: (input) => universalApps.connect(input),
+        [WS_METHODS.universalAppsDisconnect]: (input) => universalApps.disconnect(input),
+        [WS_METHODS.universalAppsMcpAdd]: (input) => universalApps.addMcpApp(input),
+        [WS_METHODS.universalAppsMcpTest]: (input) => universalApps.testMcpApp(input),
+        [WS_METHODS.universalAppsMcpRemove]: (input) => universalApps.removeMcpApp(input),
+        [WS_METHODS.universalAppsDecide]: (input) => universalApps.decide(input),
+        [WS_METHODS.universalAppRequestsSubscribe]: () => universalApps.requests(),
+        [WS_METHODS.universalBotHandoffsList]: (input) =>
+          universalHandoffs.listForThread(input.threadId),
+        [WS_METHODS.universalBotHandoffsSubscribe]: (input) =>
+          universalHandoffs.subscribeForThread(input.threadId),
+        [WS_METHODS.universalBotDesignerEnsure]: (input) =>
+          universalBotDesigner.ensureDesigner(input),
+        [WS_METHODS.universalBotFactoryRequestsSubscribe]: () =>
+          universalBotDesigner.subscribeRequests(),
+        [WS_METHODS.universalBotFactoryDecide]: (input) => universalBotDesigner.decide(input),
+        [WS_METHODS.universalUpdatesStatus]: () => universalLocalUpdater.status(),
+        [WS_METHODS.universalUpdatesSubscribe]: () => universalLocalUpdater.subscribe(),
+        [WS_METHODS.universalUpdatesConfigure]: (input) => universalLocalUpdater.configure(input),
+        [WS_METHODS.universalUpdatesInstallHome]: (input) =>
+          universalLocalUpdater.installHome(input),
+        [WS_METHODS.universalUpdatesStart]: (input) => universalLocalUpdater.start(input),
+        [WS_METHODS.universalUpdatesCancel]: () => universalLocalUpdater.cancel(),
+        [WS_METHODS.universalUpdatesRollback]: () => universalLocalUpdater.rollback(),
+        [WS_METHODS.universalUpdatesDismissOutcome]: () => universalLocalUpdater.dismissOutcome(),
+        [WS_METHODS.universalInboxSubscribe]: () => universalInbox.subscribe(),
+        [WS_METHODS.universalInboxMarkSeen]: (input) => universalInbox.markSeen(input),
+        [WS_METHODS.universalInboxStopRun]: (input) => universalInbox.stopRun(input),
+        [WS_METHODS.universalBriefOffer]: () => universalBots.briefOffer(),
+        [WS_METHODS.universalBriefDecide]: (input) => universalBots.decideBrief(input),
+        [WS_METHODS.universalSetupFinds]: () => universalSetup.finds(),
+        [WS_METHODS.universalSetupFinish]: (input) => universalSetup.finish(input),
+        [WS_METHODS.universalList]: (input) => universalStore.list(input),
+        [WS_METHODS.universalRecordsSubscribe]: (input) => universalStore.subscribeList(input),
+        [WS_METHODS.universalDecide]: (input) => universal.decide(input),
+        [WS_METHODS.universalImport]: (input) => universalStore.importLegacySnapshot(input),
+        [WS_METHODS.universalExport]: (input) => universal.exportRecord(input),
         [WS_METHODS.projectsEnsureScratch]: () =>
           managedFolders.ensureScratchProject.pipe(
             Effect.mapError(
@@ -3794,10 +3950,16 @@ export const layerWsRpc = (
           ),
       });
       const splitHandlers: Pick<typeof handlers, SplitWsRpc["_tag"]> = handlers;
-      const otherHandlers: Pick<typeof handlers, Exclude<ServerWsRpc, SplitWsRpc>["_tag"]> =
-        handlers;
+      const universalHandlers: Pick<typeof handlers, UniversalWsRpc["_tag"]> = handlers;
+      const otherHandlers: Pick<
+        typeof handlers,
+        Exclude<ServerWsRpc, SplitWsRpc | UniversalWsRpc>["_tag"]
+      > = handlers;
       return Context.merge(
-        yield* SplitWsRpcGroup.toHandlers(splitHandlers),
+        Context.merge(
+          yield* SplitWsRpcGroup.toHandlers(splitHandlers),
+          yield* UniversalWsRpcGroup.toHandlers(universalHandlers),
+        ),
         yield* OtherWsRpcGroup.toHandlers(otherHandlers),
       );
     }),
@@ -3811,6 +3973,20 @@ export const WS_RPC_SERVER_OPTIONS = {
 
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
+    const universalService = yield* UniversalService.UniversalService;
+    const universalStore = yield* UniversalStore.UniversalStore;
+    const universalConversations = yield* UniversalConversations.UniversalConversations;
+    const universalBots = yield* UniversalBots.UniversalBots;
+    const universalBotDesigner = yield* UniversalBotDesigner.UniversalBotDesigner;
+    const universalChannels = yield* UniversalChannels.UniversalChannels;
+    const universalApps = yield* UniversalApps.UniversalApps;
+    const universalHandoffs = yield* UniversalHandoffs.UniversalHandoffs;
+    const universalInbox = yield* UniversalInbox.UniversalInbox;
+    const universalLocalUpdater = yield* UniversalLocalUpdater.UniversalLocalUpdater;
+    const universalMemoryArchive = yield* UniversalMemoryArchive.UniversalMemoryArchive;
+    const universalMemoryReview = yield* UniversalMemoryReview.UniversalMemoryReview;
+    const universalSetup = yield* UniversalSetup.UniversalSetup;
+    const universalSkillDrafts = yield* UniversalSkillDrafts.UniversalSkillDrafts;
     const serverBrowser = yield* ServerBrowser.ServerBrowser;
     const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
     const providerMaintenanceRunner = yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
@@ -3899,53 +4075,94 @@ export const layer = Layer.unwrap(
               serverBrowser,
               reportProfiles,
               readSettingsClient(url.value),
-            ).pipe(
-              Layer.provideMerge(RpcSerialization.layerJson),
-              // Handler-context reporters see only request defects, not server-wide defects.
-              Layer.provide(DefectReporter.layer),
-              Layer.provide(AcpRegistrySessions.layer),
-              Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
-              // Installs outlive the connection that started them and lock across clients.
-              Layer.provide(
-                Layer.succeed(
-                  ProviderMaintenanceRunner.ProviderMaintenanceRunner,
-                  providerMaintenanceRunner,
+              resolveSecretAnswerRoute(request, session.subject === "desktop-bootstrap"),
+            )
+              .pipe(
+                Layer.provide(Layer.succeed(UniversalService.UniversalService, universalService)),
+                Layer.provide(Layer.succeed(UniversalStore.UniversalStore, universalStore)),
+                Layer.provide(
+                  Layer.succeed(
+                    UniversalConversations.UniversalConversations,
+                    universalConversations,
+                  ),
                 ),
-              ),
-              Layer.provide(Layer.succeed(NpmRelease.NpmRelease, npmRelease)),
-              Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
-              // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.
-              Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),
-              Layer.provide(Layer.succeed(IssueService.IssueService, issues)),
-              Layer.provide(Layer.succeed(ThreadIssueService.ThreadIssueService, threadIssues)),
-              Layer.provide(
-                Layer.succeed(IssueTrackerConnections.IssueTrackerConnections, issueTrackers),
-              ),
-              Layer.provide(OtlpEndpointCheck.layer),
-              Layer.provide(
-                Layer.succeed(
-                  PullRequestReviewGuideService.PullRequestReviewGuideService,
-                  reviewGuides,
+                Layer.provide(Layer.succeed(UniversalBots.UniversalBots, universalBots)),
+                Layer.provide(
+                  Layer.succeed(UniversalChannels.UniversalChannels, universalChannels),
                 ),
-              ),
-              Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
-              Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
-              Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
-              Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
-              Layer.provide(
-                SourceControlDiscovery.layer.pipe(
-                  Layer.provide(
-                    SourceControlProviderRegistry.layer.pipe(
-                      Layer.provide(SourceControlBuiltInDrivers.layer),
-                      Layer.provideMerge(GitVcsDriver.layer),
-                      Layer.provide(
-                        VcsDriverRegistry.layer.pipe(Layer.provide(VcsProjectConfig.layer)),
+                Layer.provide(Layer.succeed(UniversalApps.UniversalApps, universalApps)),
+                Layer.provide(
+                  Layer.mergeAll(
+                    Layer.succeed(UniversalInbox.UniversalInbox, universalInbox),
+                    Layer.succeed(
+                      UniversalLocalUpdater.UniversalLocalUpdater,
+                      universalLocalUpdater,
+                    ),
+                    Layer.succeed(UniversalBotDesigner.UniversalBotDesigner, universalBotDesigner),
+                    Layer.succeed(UniversalHandoffs.UniversalHandoffs, universalHandoffs),
+                    Layer.succeed(
+                      UniversalMemoryArchive.UniversalMemoryArchive,
+                      universalMemoryArchive,
+                    ),
+                    Layer.succeed(
+                      UniversalMemoryReview.UniversalMemoryReview,
+                      universalMemoryReview,
+                    ),
+                    Layer.succeed(UniversalSetup.UniversalSetup, universalSetup),
+                    Layer.succeed(UniversalSkillDrafts.UniversalSkillDrafts, universalSkillDrafts),
+                  ),
+                ),
+                // A pipe takes at most 20 steps; UniversalKi's services come first, upstream's follow.
+              )
+              .pipe(
+                Layer.provideMerge(RpcSerialization.layerJson),
+                // Handler-context reporters see only request defects, not server-wide defects.
+                Layer.provide(DefectReporter.layer),
+                Layer.provide(AcpRegistrySessions.layer),
+                Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
+                // Installs outlive the connection that started them and lock across clients.
+                Layer.provide(
+                  Layer.succeed(
+                    ProviderMaintenanceRunner.ProviderMaintenanceRunner,
+                    providerMaintenanceRunner,
+                  ),
+                ),
+                Layer.provide(Layer.succeed(NpmRelease.NpmRelease, npmRelease)),
+                Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
+                // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.
+                Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),
+                Layer.provide(Layer.succeed(IssueService.IssueService, issues)),
+                Layer.provide(Layer.succeed(ThreadIssueService.ThreadIssueService, threadIssues)),
+                Layer.provide(
+                  Layer.succeed(IssueTrackerConnections.IssueTrackerConnections, issueTrackers),
+                ),
+                Layer.provide(OtlpEndpointCheck.layer),
+                Layer.provide(
+                  Layer.succeed(
+                    PullRequestReviewGuideService.PullRequestReviewGuideService,
+                    reviewGuides,
+                  ),
+                ),
+                Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
+                Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
+                Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
+                Layer.provide(
+                  Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing),
+                ),
+                Layer.provide(
+                  SourceControlDiscovery.layer.pipe(
+                    Layer.provide(
+                      SourceControlProviderRegistry.layer.pipe(
+                        Layer.provide(SourceControlBuiltInDrivers.layer),
+                        Layer.provideMerge(GitVcsDriver.layer),
+                        Layer.provide(
+                          VcsDriverRegistry.layer.pipe(Layer.provide(VcsProjectConfig.layer)),
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
           ),
         );
         const splitFrames = url.value.searchParams.has(SOCKET_FRAME_PARTS_QUERY_PARAM);
@@ -3964,7 +4181,7 @@ export const layer = Layer.unwrap(
           ),
         );
         return yield* Effect.acquireUseRelease(
-          sessions.markConnected(session.sessionId),
+          sessions.markConnected(session.sessionId, resolveClientIpAddress(request)),
           () =>
             Effect.raceFirst(
               framedRpcWebSocketHttpEffect,

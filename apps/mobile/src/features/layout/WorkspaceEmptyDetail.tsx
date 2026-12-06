@@ -8,6 +8,7 @@ import { FloatingActionButton } from "../../components/ui/FloatingActionButton";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { workspaceUsesColumns, type WorkspaceTab } from "./workspace/workspace-tabs-state";
+import { isUniversalKiBuild, PAIR_PC_LABEL } from "../../universal/universalBuild";
 
 export function WorkspaceEmptyDetail(props: {
   readonly tab?: WorkspaceTab | "settings";
@@ -32,12 +33,16 @@ export function WorkspaceEmptyDetail(props: {
         {props.onAddConnection ? (
           <View className="w-full max-w-[430px]">
             <EmptyState
-              title={gt("No environments connected")}
-              detail={gt("Add an environment to load projects and start coding sessions.")}
+              title={isUniversalKiBuild ? gt("No PC paired yet") : gt("No environments connected")}
+              detail={
+                isUniversalKiBuild
+                  ? gt("Pair with your PC to see its projects and start tasks.")
+                  : gt("Add an environment to load projects and start coding sessions.")
+              }
               variant="plain"
               action={
                 <FloatingActionButton
-                  label={gt("Add environment")}
+                  label={PAIR_PC_LABEL}
                   icon="plus"
                   variant="extended"
                   tone="primary"

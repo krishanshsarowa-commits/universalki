@@ -12,6 +12,8 @@ import type * as Electron from "electron";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
+import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
+import { runsInBackground, START_HIDDEN_ARGUMENT } from "./DesktopAutostart.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import { stopChildProcessesBeforeExit, stopZygotesBeforeExit } from "./DesktopExitChildren.ts";
 import { makeComponentLogger } from "./DesktopObservability.ts";
@@ -36,6 +38,7 @@ export class DesktopLifecycleRelaunchError extends Schema.TaggedError<DesktopLif
 }
 
 export type DesktopLifecycleRuntimeServices =
+  | DesktopAppSettings.DesktopAppSettings
   | DesktopEnvironment.DesktopEnvironment
   | DesktopShutdown.DesktopShutdown
   | DesktopState.DesktopState
@@ -48,7 +51,7 @@ type DesktopLifecycleRegistrationServices =
   | ElectronWindow.ElectronWindow;
 
 /**
- * @effect-expect-leaking DesktopEnvironment | DesktopShutdown | DesktopState | DesktopWindow | ElectronApp | ElectronTheme | ElectronWindow
+ * @effect-expect-leaking DesktopAppSettings | DesktopEnvironment | DesktopShutdown | DesktopState | DesktopWindow | ElectronApp | ElectronTheme | ElectronWindow
  */
 export class DesktopLifecycle extends Context.Service<
   DesktopLifecycle,
@@ -236,7 +239,11 @@ export const make = DesktopLifecycle.of({
       const args = yield* HostProcess.Arguments;
       yield* electronApp.relaunch({
         execPath: yield* HostProcess.ExecutablePath,
-        args: args.slice(1).filter((arg) => !arg.toLowerCase().startsWith(appLinkPrefix)),
+        args: args
+          .slice(1)
+          .filter(
+            (arg) => !arg.toLowerCase().startsWith(appLinkPrefix) && arg !== START_HIDDEN_ARGUMENT,
+          ),
       });
       yield* electronApp.exit(0);
     }).pipe(
@@ -298,7 +305,15 @@ export const make = DesktopLifecycle.of({
         Effect.gen(function* () {
           const app = yield* ElectronApp.ElectronApp;
           const state = yield* DesktopState.DesktopState;
-          if (environment.platform !== "darwin" && !(yield* Ref.get(state.quitting))) {
+          const settings = yield* DesktopAppSettings.DesktopAppSettings;
+          // Normally closing only hides the window, but if it did go away the tray can make another.
+          const keepRunning =
+            runsInBackground(environment.platform) && (yield* settings.get).keepRunningInBackground;
+          if (
+            environment.platform !== "darwin" &&
+            !keepRunning &&
+            !(yield* Ref.get(state.quitting))
+          ) {
             yield* app.quit;
           }
         }).pipe(Effect.withSpan("desktop.lifecycle.windowAllClosed")),

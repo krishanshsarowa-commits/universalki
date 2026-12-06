@@ -1,3 +1,4 @@
+import { childJobRefusal, isUniversalThread } from "../universal/childJobs.ts";
 import type {
   OrchestrationV2ThreadLinkMetadata,
   GuestShareId,
@@ -7598,6 +7599,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       !hasTitleSetBeforeFirstMessage(projection.thread, command.titleSeed);
     if (
       !isNativeMaintenanceCommand(command) &&
+      // The user names a UniversalKi conversation when starting it; the first prompt must not replace that.
+      !isUniversalThread(projection.thread) &&
       (seedsUntitledThread ||
         (command.createdBy === "user" &&
           // A draft opened by `/compact` is titled after it, so only a chosen title stays here.
@@ -10118,6 +10121,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandType: command.type,
           cause: `Parent node ${command.parentNodeId} is not part of active run ${parentRun.id}.`,
         });
+      }
+
+      if (isUniversalThread(parentProjection.thread)) {
+        const { subagents } = yield* projectionStore
+          .getThreadRecords(command.parentThreadId, ["subagents"])
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new OrchestratorProjectionError({ threadId: command.parentThreadId, cause }),
+            ),
+          );
+        const refusal = childJobRefusal(parentProjection.thread, subagents, command.modelSelection);
+        if (refusal)
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: refusal,
+          });
       }
 
       const targetAdapter = yield* providerAdapters.get(command.modelSelection.instanceId).pipe(

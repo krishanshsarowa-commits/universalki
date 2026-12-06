@@ -88,7 +88,12 @@ export type T3McpToolSummaryAction =
   | "device"
   | "html-preview"
   | "html-render"
-  | "send-to-user";
+  | "send-to-user"
+  | "bot-list"
+  | "bot-handoff"
+  | "bot-design-guide"
+  | "bot-create"
+  | "fleet-inspect";
 
 export interface T3McpToolDefinition {
   readonly displayName: string;
@@ -338,6 +343,51 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
     "browser",
     "browser",
   ),
+  preview_history: tool(
+    ["Navigate history in", "Navigating history in", "Navigated history in", "the preview browser"],
+    "browser",
+    "browser",
+  ),
+  preview_console_logs: tool(
+    ["Read", "Reading", "Read", "preview browser console logs"],
+    "browser",
+    "browser",
+  ),
+  preview_network_logs: tool(
+    ["Read", "Reading", "Read", "preview browser network logs"],
+    "browser",
+    "browser",
+  ),
+  preview_downloads: tool(
+    ["List", "Listing", "Listed", "preview browser downloads"],
+    "browser",
+    "browser",
+  ),
+  preview_profile_create: tool(
+    ["Create", "Creating", "Created", "a browser profile"],
+    "browser",
+    "browser",
+  ),
+  preview_profile_rename: tool(
+    ["Rename", "Renaming", "Renamed", "a browser profile"],
+    "browser",
+    "browser",
+  ),
+  preview_profile_delete: tool(
+    ["Delete", "Deleting", "Deleted", "a browser profile"],
+    "browser",
+    "browser",
+  ),
+  preview_workflow_start: tool(
+    ["Start", "Starting", "Started", "Show Me browser recording"],
+    "browser",
+    "browser",
+  ),
+  preview_workflow_stop: tool(
+    ["Stop", "Stopping", "Stopped", "Show Me browser recording"],
+    "browser",
+    "browser",
+  ),
   device_list: tool(["List", "Listing", "Listed", "simulators and emulators"], "device", "device"),
   device_open: tool(
     ["Open", "Opening", "Opened", "a device in the Device panel"],
@@ -441,6 +491,13 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   html_preview: tool(["Preview", "Previewing", "Previewed", "an HTML page"], "html-preview"),
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
+  bot_list: tool(["List", "Listing", "Listed", "bots"], "bot-list"),
+  bot_handoff: tool(["Hand off", "Handing off", "Handed off", "to a bot"], "bot-handoff"),
+  bot_design_guide: tool(["Read", "Reading", "Read", "bot design guide"], "bot-design-guide"),
+  bot_create: tool(["Propose", "Proposing", "Proposed", "a new bot"], "bot-create"),
+  fleet_inventory: tool(["Inspect", "Inspecting", "Inspected", "bot fleet"], "fleet-inspect"),
+  fleet_run_logs: tool(["Read", "Reading", "Read", "fleet run logs"], "fleet-inspect"),
+  fleet_thread_sample: tool(["Sample", "Sampling", "Sampled", "fleet threads"], "fleet-inspect"),
 };
 
 export const T3_MCP_TOOL_NAMES: ReadonlySet<string> = new Set(Object.keys(T3_MCP_TOOLS));

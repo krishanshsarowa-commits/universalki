@@ -1,3 +1,24 @@
+import * as UniversalBotFiles from "./universal/UniversalBotFiles.ts";
+import * as UniversalBackupModels from "./universal/UniversalBackupModels.ts";
+import * as UniversalFinishCheck from "./universal/UniversalFinishCheck.ts";
+import * as UniversalMemoryArchive from "./universal/UniversalMemoryArchive.ts";
+import * as UniversalMemoryReview from "./universal/UniversalMemoryReview.ts";
+import * as UniversalBotDesigner from "./universal/UniversalBotDesigner.ts";
+import * as UniversalBots from "./universal/UniversalBots.ts";
+import * as UniversalModelChoice from "./universal/UniversalModelChoice.ts";
+import * as UniversalChannels from "./universal/UniversalChannels.ts";
+import * as UniversalApps from "./universal/UniversalApps.ts";
+import * as UniversalHandoffs from "./universal/UniversalHandoffs.ts";
+import * as UniversalInbox from "./universal/UniversalInbox.ts";
+import * as UniversalLocalUpdater from "./universal/UniversalLocalUpdater.ts";
+import { initializeUniversalUpdateDrain } from "./universal/UniversalUpdateDrain.ts";
+import * as UniversalSetup from "./universal/UniversalSetup.ts";
+import * as UniversalSkillDrafts from "./universal/UniversalSkillDrafts.ts";
+import * as Scheduler from "./scheduling/Scheduler.ts";
+import * as UniversalConversations from "./universal/UniversalConversations.ts";
+import * as UniversalService from "./universal/UniversalService.ts";
+import * as UniversalStore from "./universal/UniversalStore.ts";
+import * as CodeSandbox from "./universal/CodeSandbox.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as DatabaseMigrationProgress from "./persistence/DatabaseMigrationProgress.ts";
 import type { RelayManagedEndpointRuntimeConfig } from "@t3tools/contracts/relay";
@@ -410,7 +431,7 @@ const layerHttpServer = Layer.unwrap(
         // window is shared across frames — that also makes small frames cheap
         // to compress, so no size threshold is set (ws only honors
         // `threshold` when context takeover is disabled).
-        websocket: { perMessageDeflate: true },
+        websocket: { perMessageDeflate: true, maxPayload: 140 * 1024 * 1024 },
       },
     ).pipe(Layer.merge(layerSpawner));
   }),
@@ -615,13 +636,15 @@ const layerScheduledTaskWebhookOrigin = Layer.effect(
   ScheduledTaskWebhookOrigin,
   Effect.gen(function* () {
     const secrets = yield* ServerSecretStore.ServerSecretStore;
+    const serverConfig = yield* ServerConfig.ServerConfig;
+    const localHttpBase = `http://127.0.0.1:${serverConfig.port}`;
     return Effect.gen(function* () {
       const [relayUrl, tunnelConfig] = yield* Effect.all([
         secrets.get(RELAY_URL_SECRET),
         secrets.get(CLOUD_ENDPOINT_RUNTIME_CONFIG),
       ]).pipe(Effect.orElseSucceed(() => [Option.none(), Option.none()] as const));
       if (Option.isNone(relayUrl) || Option.isNone(tunnelConfig)) {
-        return { relayHookBaseUrl: null };
+        return { relayHookBaseUrl: null, localHttpBase };
       }
       const config = decodeRuntimeConfig(new TextDecoder().decode(tunnelConfig.value));
       return {
@@ -629,9 +652,16 @@ const layerScheduledTaskWebhookOrigin = Layer.effect(
           relayUrl: new TextDecoder().decode(relayUrl.value),
           tunnelName: Option.isSome(config) ? config.value.tunnelName : undefined,
         }),
+        localHttpBase,
       };
     });
   }),
+);
+
+const layerUniversalBotFiles = UniversalBotFiles.layer.pipe(Layer.provide(UniversalStore.layer));
+// One choice of model for a bot's next run, shared by the scheduler and the bots themselves.
+const layerUniversalModelChoice = UniversalModelChoice.layer.pipe(
+  Layer.provide(UniversalStore.layer),
 );
 
 const layerTaskFolders = TaskFolders.layer.pipe(
@@ -649,6 +679,10 @@ const layerTaskFolders = TaskFolders.layer.pipe(
 );
 
 const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
+  // Optional for the run service: it refreshes a bot's instructions when a run starts.
+  Layer.provide(layerUniversalBotFiles),
+  // Optional for the scheduler: a bot's automation uses a backup while its model rests.
+  Layer.provide(layerUniversalModelChoice),
   Layer.provide(
     WorkflowForge.layer.pipe(
       Layer.provide(layerIssueService),
@@ -899,6 +933,53 @@ const layerCommandReadiness = HttpRouter.middleware(
   { global: true },
 );
 
+const layerUniversalCore = Layer.mergeAll(
+  UniversalService.layer,
+  UniversalConversations.layer,
+  UniversalChannels.layer.pipe(
+    Layer.provide(Scheduler.layer),
+    Layer.provideMerge(UniversalBots.layer),
+  ),
+  // Connected apps: the Composio key stays in the server's secret store.
+  UniversalApps.layerLive.pipe(Layer.provide(ServerSecretStore.layer)),
+  // Bot-to-bot handoffs and cross-mode @mentions.
+  UniversalHandoffs.layer.pipe(Layer.provide(Scheduler.layer)),
+).pipe(
+  Layer.provide(CodeSandbox.layer),
+  Layer.provide(layerUniversalBotFiles),
+  Layer.provideMerge(layerUniversalModelChoice),
+  Layer.provideMerge(UniversalStore.layer),
+);
+
+// Built-in Bot Designer (Architect) and fleet checkup tools share the same bots and store,
+// and sit below UniversalInbox so Inbox subscribes to pending bot-factory approval cards.
+const layerUniversalWithDesigner = UniversalBotDesigner.layer.pipe(
+  Layer.provideMerge(layerUniversalCore),
+);
+
+// The Inbox reads the same connected-app requests, bot-factory proposals, and channels the rest of
+// the server keeps; a first start sets up Chat and the starter bot through the same bots.
+const layerUniversal = Layer.mergeAll(
+  UniversalInbox.layer.pipe(Layer.provide(Scheduler.layer)),
+  // A bot whose model hits a limit carries on with its next backup.
+  UniversalBackupModels.layer.pipe(Layer.provide(Scheduler.layer)),
+  // A bot that stops before its task is done is sent back to finish it.
+  UniversalFinishCheck.layer.pipe(Layer.provide(Scheduler.layer)),
+  // A bot's quiet chat is read once in a while, and what it learned goes into its notes.
+  UniversalMemoryReview.layer.pipe(
+    Layer.provide(Scheduler.layer),
+    Layer.provide(layerUniversalBotFiles),
+  ),
+  // Completed and failed bot runs go into a 40-run log, and MEMORY.md past 4 KB rotates to archive.
+  UniversalMemoryArchive.layer.pipe(
+    Layer.provide(Scheduler.layer),
+    Layer.provide(layerUniversalBotFiles),
+  ),
+  UniversalSetup.layer,
+  UniversalSkillDrafts.layer,
+  UniversalLocalUpdater.layer.pipe(Layer.provide(Scheduler.layer)),
+).pipe(Layer.provideMerge(layerUniversalWithDesigner));
+
 const layerMakeRoutes = Layer.mergeAll(
   Layer.mergeAll(
     HttpApiBuilder.layer(EnvironmentHttpApi).pipe(
@@ -917,6 +998,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
     ServerHttp.layerOtlpTracesProxyRoute,
     ServerHttp.layerDesktopReadinessProofRoute,
+    ServerHttp.layerHealthRoute,
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,
@@ -938,6 +1020,7 @@ const layerMakeRoutes = Layer.mergeAll(
     RemoteDelegation.RemoteDelegation.pipe(Effect.flatMap((remote) => remote.start())),
   ),
 ).pipe(
+  Layer.provide(layerUniversal),
   Layer.provide(
     PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
   ),
@@ -951,7 +1034,7 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(layerIssueService),
   // The same activity instance RunExecutionService reports to, by layer memoization.
   Layer.provide(
-    ServerBrowser.layer.pipe(
+    ServerBrowser.layerWithSecretRequests.pipe(
       Layer.provide(Layer.merge(DesktopBrowserChannel.layer, PreviewAgentActivity.layer)),
     ),
   ),
@@ -982,6 +1065,8 @@ const layerMakeRoutes = Layer.mergeAll(
 const layerMakeServer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
+    // Honor fresh boot-drain files written by the local AppImage updater before any turn runs.
+    yield* initializeUniversalUpdateDrain(config.stateDir);
     // Before anything opens the database: one server per T3 home.
     const ownership = yield* ServerOwnership.acquireServerOwnership(config.serverRuntimeStatePath);
     const activation = yield* Deferred.make<void>();

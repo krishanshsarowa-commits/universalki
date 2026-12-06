@@ -1,3 +1,5 @@
+import { UNIVERSAL_MODE_LINKS } from "../universal/Navigation";
+import { writeLastMode } from "../universal/mode";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
@@ -121,7 +123,7 @@ import {
 import { useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
-import { configuredHostedAppUrl } from "../hostedPairing";
+import { universalHostedAppUrl } from "../hostedPairing";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
 import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesystem";
 import { projectEnvironment } from "../state/projects";
@@ -150,11 +152,11 @@ import {
   useDelegatedUnderParent,
   useHiddenThreadKeys,
   useEnvironmentThreadRefs,
-  useProjects,
   useServerConfigs,
   useVisibleThreadShells,
   waitForProject,
 } from "../state/entities";
+import { useBuildProjects } from "../universal/buildProjects";
 import { isShownUnderParent, visibleLinkedThreads } from "@t3tools/client-runtime/state/threads";
 import {
   resolveThreadActionProjectRef,
@@ -516,7 +518,7 @@ function OpenCommandPaletteDialog(props: {
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
   const paletteRouteTarget = useThreadRouteTarget();
-  const projects = useProjects();
+  const projects = useBuildProjects();
   const referenceThreadRef =
     pathname === "/pull-requests"
       ? environments.some((environment) => environment.serverConfig !== null)
@@ -544,7 +546,7 @@ function OpenCommandPaletteDialog(props: {
             pullRequests: activeThread?.pullRequests,
             linkedPullRequestUrl:
               activeThread?.linkedPullRequest?.url ?? activeThread?.branchPullRequest?.url ?? null,
-            hostedAppUrl: configuredHostedAppUrl(),
+            hostedAppUrl: universalHostedAppUrl(),
           },
           messages,
         );
@@ -1436,7 +1438,7 @@ function OpenCommandPaletteDialog(props: {
       value: "action:triage",
       searchTerms: ["triage", "bug", "issue", "report", "broken", "debug", "help", "support"],
       title: gt("Triage an issue"),
-      description: gt("An agent investigates a T3 Code problem and helps file an issue"),
+      description: gt("An agent investigates a UniversalKi problem and helps file an issue"),
       icon: <BugIcon className={ITEM_ICON_CLASS} />,
       run: () => startTriage(triageEnvironmentId),
     });
@@ -1710,6 +1712,22 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  for (const mode of UNIVERSAL_MODE_LINKS)
+    actionItems.push({
+      kind: "action",
+      value: `action:universal:${mode.id}`,
+      title: m(msg("Open {mode}", { mode: mode.label })),
+      searchTerms: ["UniversalKi", mode.label, mode.id],
+      icon: <mode.icon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        writeLastMode(mode.id);
+        await (mode.id === "chat"
+          ? navigate({ to: "/universal/$section", params: { section: "chat" } })
+          : mode.id === "bots"
+            ? navigate({ to: "/bots" })
+            : navigate({ to: "/" }));
+      },
+    });
   actionItems.push(changeThemeItem);
   actionItems.push(changeAppearanceItem);
 

@@ -34,6 +34,7 @@ import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import { filterSettingsSections } from "./settings-search";
 import { usePaneRole } from "../../components/ui/Pane";
 import { useGT, useMessages } from "gt-react-native";
+import { isUniversalKiBuild, PCS_TITLE } from "../../universal/universalBuild";
 
 export function SettingsRouteScreen() {
   const list = useSettingsListPlacement();
@@ -132,7 +133,10 @@ function ConfiguredSettingsRouteScreen() {
           disabled: !isLoaded,
           onPress: () => navigation.navigate("SettingsAuth"),
         },
-        environmentsRow(gt("Environments"), Object.keys(savedConnectionsById).length),
+        environmentsRow(
+          isUniversalKiBuild ? PCS_TITLE : gt("Environments"),
+          Object.keys(savedConnectionsById).length,
+        ),
         {
           id: "SettingsNotifications",
           icon: "bell.badge",
@@ -149,7 +153,23 @@ function LocalSettingsRouteScreen() {
   const { savedConnectionsById } = useSavedRemoteConnections();
   return (
     <SettingsList
-      connections={[environmentsRow(gt("Environments"), Object.keys(savedConnectionsById).length)]}
+      connections={[
+        environmentsRow(
+          isUniversalKiBuild ? PCS_TITLE : gt("Environments"),
+          Object.keys(savedConnectionsById).length,
+        ),
+        // UniversalKi: alerts with the app closed, from its own connection to the PC.
+        ...(isUniversalKiBuild
+          ? [
+              {
+                id: "SettingsAlerts",
+                icon: "bell.badge" as const,
+                label: gt("Alerts", { $context: "settings page for alerts with the app closed" }),
+                target: "SettingsAlerts" as const,
+              },
+            ]
+          : []),
+      ]}
     />
   );
 }

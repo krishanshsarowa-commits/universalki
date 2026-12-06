@@ -627,6 +627,86 @@
       "types": "./src/cloneUrl.ts",
       "import": "./src/cloneUrl.ts"
     },
+    "./universal/chatWorkspace": {
+      "types": "./src/universal/chatWorkspace.ts",
+      "import": "./src/universal/chatWorkspace.ts"
+    },
+    "./universal/botSkills": {
+      "types": "./src/universal/botSkills.ts",
+      "import": "./src/universal/botSkills.ts"
+    },
+    "./universal/botHandles": {
+      "types": "./src/universal/botHandles.ts",
+      "import": "./src/universal/botHandles.ts"
+    },
+    "./universal/botDesigner": {
+      "types": "./src/universal/botDesigner.ts",
+      "import": "./src/universal/botDesigner.ts"
+    },
+    "./universal/localUpdates": {
+      "types": "./src/universal/localUpdates.ts",
+      "import": "./src/universal/localUpdates.ts"
+    },
+    "./universal/botTemplates": {
+      "types": "./src/universal/botTemplates.ts",
+      "import": "./src/universal/botTemplates.ts"
+    },
+    "./universal/botMascot": {
+      "types": "./src/universal/botMascot.ts",
+      "import": "./src/universal/botMascot.ts"
+    },
+    "./universal/botStatus": {
+      "types": "./src/universal/botStatus.ts",
+      "import": "./src/universal/botStatus.ts"
+    },
+    "./universal/backupModels": {
+      "types": "./src/universal/backupModels.ts",
+      "import": "./src/universal/backupModels.ts"
+    },
+    "./universal/finishCheck": {
+      "types": "./src/universal/finishCheck.ts",
+      "import": "./src/universal/finishCheck.ts"
+    },
+    "./universal/memoryArchive": {
+      "types": "./src/universal/memoryArchive.ts",
+      "import": "./src/universal/memoryArchive.ts"
+    },
+    "./universal/memoryReview": {
+      "types": "./src/universal/memoryReview.ts",
+      "import": "./src/universal/memoryReview.ts"
+    },
+    "./universal/showMeSkill": {
+      "types": "./src/universal/showMeSkill.ts",
+      "import": "./src/universal/showMeSkill.ts"
+    },
+    "./universal/skillDrafts": {
+      "types": "./src/universal/skillDrafts.ts",
+      "import": "./src/universal/skillDrafts.ts"
+    },
+    "./universal/channels": {
+      "types": "./src/universal/channels.ts",
+      "import": "./src/universal/channels.ts"
+    },
+    "./universal/connectedApps": {
+      "types": "./src/universal/connectedApps.ts",
+      "import": "./src/universal/connectedApps.ts"
+    },
+    "./universal/slides": {
+      "types": "./src/universal/slides.ts",
+      "import": "./src/universal/slides.ts"
+    },
+    "./universal/documents": {
+      "types": "./src/universal/documents.ts",
+      "import": "./src/universal/documents.ts"
+    },
+    "./universal/xmind": {
+      "types": "./src/universal/xmind.ts",
+      "import": "./src/universal/xmind.ts"
+    },
+    "./universal/slidePlanning": {
+      "types": "./src/universal/slidePlanning.ts",
+      "import": "./src/universal/slidePlanning.ts"
+    },
     "./speech": {
       "types": "./src/speech.ts",
       "import": "./src/speech.ts"

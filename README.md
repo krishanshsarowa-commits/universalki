@@ -1,121 +1,127 @@
 <p align="center">
-  <a href="https://t3.codes">
-    <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="T3 Code logo" />
-  </a>
+  <img src="./assets/prod/universalki.png" width="84" height="84" alt="UniversalKi logo" />
 </p>
 
-<h1 align="center">T3 Code</h1>
-
-<p align="center">The open-source control plane for coding agents.</p>
+<h1 align="center">UniversalKi</h1>
 
 <p align="center">
-  <a href="https://t3.codes/download"><strong>Download</strong></a> ·
-  <a href="https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824">iOS</a> ·
-  <a href="https://play.google.com/store/apps/details?id=com.t3tools.t3code">Android</a> ·
-  <a href="https://app.t3.codes">Web</a> ·
-  <a href="./docs/README.md">Docs</a> ·
-  <a href="https://discord.gg/jn4EGJjrvv">Discord</a>
+  <strong>Open-source desktop workspace for AI Chat, Coding Agents (Build), and Autonomous Bots.</strong>
 </p>
 
 <p align="center">
-  <a href="https://t3.codes">
-    <img src="./.github/readme/hero.webp" width="100%" alt="T3 Code on desktop with a finished Claude thread, next to the phone app asking to approve a command from Codex" />
-  </a>
+  <a href="https://github.com/krishanshsarowa-commits/universalki/releases"><strong>Downloads (Linux &amp; Windows)</strong></a> ·
+  <a href="#features">Features</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#build-from-source">Build from source</a> ·
+  <a href="#fork-attribution--trademark-notice">T3 Code Fork Notice</a>
 </p>
 
-T3 Code runs the coding agents on your machine and gives them one fast interface. Start a thread at your desk, then approve the next step from your phone.
+> **Unofficial Fork Notice:** UniversalKi is an **unofficial, independent open-source fork** based on the MIT-licensed [T3 Code](https://github.com/pingdotgg/t3code) source code (currently tracking stable `v0.1.13`). UniversalKi is **not affiliated with, endorsed by, or maintained by T3 Tools, Inc.** All T3 Code names, logos, and branding have been replaced with UniversalKi branding. See [NOTICE.md](./NOTICE.md) and [TRADEMARK.md](./TRADEMARK.md).
 
-It works with Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, and any [ACP](./docs/user/providers-acp.md) agent. If an agent is set up on your computer, T3 Code can control it.
+---
 
-## What you get
+## Features
 
-- **Your subscriptions.** T3 Code does not resell tokens. It drives the agents you are already signed in to.
-- **Every agent in one place.** Change models in the middle of a thread. Let Claude hand a task to Codex.
-- **Desktop, web, and phone.** One server, and every client shows the same threads. There are apps for iOS and Android.
-- **Remote ready.** Run agents on any machine. Connect over your local network, Tailscale, or [T3 Connect](./docs/user/remote-access.md).
-- **Git built in.** Each thread can work in its own worktree. Review the diff, then commit, push, and open a pull request with one button.
-- **Fast.** Performance is a feature here. We measure it, and we treat a dropped frame as a bug.
-- **Open.** Source code is MIT licensed. If you don't like something, fork it under your own branding (see [Trademarks and forks](#trademarks-and-forks)).
+UniversalKi brings three local-first AI workspaces into one desktop app, with zero required cloud accounts and zero telemetry:
+
+- **UniversalKi Chat** — Chat across your own AI providers (API keys like OpenRouter, OpenAI, Anthropic, Gemini, local Ollama, OpenCode, or installed coding CLIs) with streaming replies, web search/page reading, Drive artifacts, and persistent Memory.
+- **UniversalKi Build** — Full agentic coding workspace inherited from T3 Code: multi-provider coding threads, Git worktrees, inline diff review, integrated terminal, and remote/mobile pairing.
+- **UniversalKi Bots** — Create your own team of specialized AI bots, each with:
+  - Isolated workspace folders, `AGENTS.md` / `MEMORY.md` (with automatic 4 KB archive rotation), and 40-run activity logs (`RUN-LOG.md`).
+  - Scheduled automations, multi-bot Channels, `@mention` bot-to-bot handoffs, backup model failover, and finish checks.
+  - Per-bot isolated browser profiles and the **Show Me** browser workflow recorder.
+  - Built-in **Architect** Bot Designer with approval-gated bot creation and weekly fleet checkups.
+- **Connected Apps & Direct MCP** — Connect any Streamable-HTTP MCP server directly (custom auth headers such as `Authorization` or `x-consumer-api-key` supported), or bring your own Composio Platform project key (`ak_...`). Newly enabled apps default to **Read-only** per bot with explicit approval cards before external sends/writes.
+- **Isolated & Private by Default** — Runs cleanly alongside T3 Code without touching `~/.t3` or T3 Code's data (`UniversalKi` keeps its own app ID `com.universalki.UCode` and state folder `~/.local/share/universalki-ucode`).
+- **Safe Local AppImage Updates (Linux)** — Zero online update pings; point Settings → General → Local AppImage Updates to a local release folder with `SHA256SUMS` for verified draining, SQLite backups, isolated probe boots, and one-click/automatic rollback.
+
+---
 
 ## Install
 
-### Desktop app
+Download prebuilt packages from the [GitHub Releases](https://github.com/krishanshsarowa-commits/universalki/releases) page and verify checksums against `SHA256SUMS.txt`.
 
-[Download T3 Code](https://t3.codes/download) for macOS, Windows, or Linux. You can also use a package manager:
+### Linux (x86_64)
 
-| Platform       | Command                                                              |
-| -------------- | -------------------------------------------------------------------- |
-| macOS          | `brew install --cask t3-code`                                        |
-| Windows        | `winget install T3Tools.T3Code` or `scoop install extras/t3code`     |
-| Arch Linux     | `yay -S t3code-bin`                                                  |
-| Nix            | `nix profile add github:NixOS/nixpkgs/nixos-unstable#t3code`         |
-| Debian, Ubuntu | `.deb` from [Releases](https://github.com/pingdotgg/t3code/releases) |
+- **AppImage (recommended — portable, no `sudo`, works with Local AppImage Updates):**
+  ```bash
+  chmod +x UniversalKi-<version>-x86_64.AppImage
+  ./UniversalKi-<version>-x86_64.AppImage
+  ```
+  *(If your Linux distribution does not have FUSE enabled, launch with `APPIMAGE_EXTRACT_AND_RUN=1 ./UniversalKi-<version>-x86_64.AppImage`.)*
 
-### Command line
+- **Debian / Ubuntu / Linux Mint (`.deb`):**
+  ```bash
+  sudo apt install ./UniversalKi-<version>-amd64.deb
+  ```
 
-This installs the `t3` command. Run `t3` to start the server and open the web app.
+### Windows (x64)
+
+1. Download `UniversalKi-<version>-x64.exe` from [GitHub Releases](https://github.com/krishanshsarowa-commits/universalki/releases).
+2. Run the installer — it installs per-user into `%LOCALAPPDATA%\Programs\UniversalKi\` with **no Administrator rights required**.
+3. **Unsigned community build note:** Because open-source builds are currently unsigned, Windows SmartScreen may show *"Windows protected your PC"*. Click **More info → Run anyway** after verifying the file's SHA-256 against `SHA256SUMS.txt`:
+   ```powershell
+   Get-FileHash .\UniversalKi-<version>-x64.exe -Algorithm SHA256
+   ```
+
+> **Windows feature notes:** Chat, Build, Bots, Channels, Direct MCP / Connected Apps, Per-bot Browser, Show Me, System Tray, Close-to-tray, and Start-at-login all run on Windows. The bubblewrap Linux Code Sandbox (`run_code`) and Linux AppImage updater are currently Linux-only and report cleanly on Windows.
+
+---
+
+## Build from source
+
+### Prerequisites
+
+- **Node.js** `26.13.1` (see `engines.node` in [package.json](./package.json))
+- **pnpm** `12.14.0`
+- **Rust** (`cargo` + target `x86_64-unknown-linux-gnu` on Linux, or `x86_64-pc-windows-msvc` on Windows)
+- **Linux desktop packaging deps:** `libsecret-1-dev`, `pkg-config`, `imagemagick`, `rpm`
+- **Windows desktop packaging deps:** Python 3, Visual Studio Build Tools (**Desktop development with C++**, **Windows 10/11 SDK**, and **MSVC Spectre-mitigated libraries (x64)**)
+
+### Install & test
 
 ```bash
-curl -fsSL https://t3.codes/install.sh | sh
+pnpm install --frozen-lockfile
+node scripts/universalki-compat.ts
 ```
 
-On Windows, in PowerShell:
+### Build desktop installers
 
+**Linux (`.AppImage` + `.deb`):**
+```bash
+node scripts/build-desktop-artifact.ts \
+  --platform linux \
+  --target AppImage \
+  --arch x64 \
+  --build-version 0.29.0 \
+  --output-dir ./dist-releases
+```
+
+**Windows (unsigned NSIS `.exe`):**
 ```powershell
-irm https://t3.codes/install.ps1 | iex
+node scripts/build-desktop-artifact.ts `
+  --platform win `
+  --target nsis `
+  --arch x64 `
+  --build-version 0.29.0 `
+  --output-dir .\dist-releases
 ```
 
-To try it once without an install, run `npx t3@latest`.
-
-### Phone
-
-Get the app from the [App Store](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824) or [Google Play](https://play.google.com/store/apps/details?id=com.t3tools.t3code). Then follow [remote access](./docs/user/remote-access.md) to connect it to your computer.
-
-### Sign in to an agent
-
-T3 Code needs one agent that is installed and signed in. For example, install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`.
-
-[Provider setup](./docs/user/install.md#providers) has the steps for each agent. [Install T3 Code](./docs/user/install.md) covers nightly builds, AppImage, WSL, and NixOS.
-
-## "Wait, what are you selling me?"
-
-Nothing. We built T3 Code because we wanted the best possible development experience with agents. We were inspired by existing solutions like the Codex desktop app, Conductor, Claude Desktop and Cursor Glass, but none met our bar.
-
-We wanted something performant, remote-ready, and truly open. If we ever go the wrong direction, we want you to have everything you need to fork the source code and build the tool that you want, under your own name and branding.
-
-## Documentation
-
-- [Install and first run](./docs/user/install.md)
-- [Remote access from a phone or another machine](./docs/user/remote-access.md)
-- [Permission modes](./docs/user/permission-modes.md)
-- [Source control](./docs/user/source-control.md)
-- [Connect outside agents over MCP](./docs/user/outside-agents.md)
-- [FAQ](./docs/user/faq.md)
-
-[All docs](./docs/README.md) has the full list.
+---
 
 ## Contributing
 
-We have limited review capacity. Small, focused fixes are the most likely to be merged. Features need an approved discussion first.
+Bug reports, Windows/Linux testing feedback, and focused pull requests are welcome! See [CONTRIBUTING.md](./CONTRIBUTING.md).
 
-- Read [CONTRIBUTING.md](./CONTRIBUTING.md) before you report a bug or open a pull request.
-- Put feature requests in [Ideas](https://github.com/pingdotgg/t3code/discussions/categories/ideas).
-- Build from source with the [development runbook](./docs/operations/00_development.md#first-checkout). The [architecture overview](./docs/internals/01_architecture.md) explains how it works.
-- Get help in [Discord](https://discord.gg/jn4EGJjrvv).
+---
 
 ## License
 
-The source code in this repository is licensed under the [MIT License](./LICENSE).
+UniversalKi source code is released under the [MIT License](./LICENSE).
 
-## Trademarks and forks
+## Fork Attribution & Trademark Notice
 
-The MIT license applies **only to the source code**. It does not grant any rights to T3 Tools, Inc.'s trademarks, branding, or trade dress, including the **T3 Code** name, wordmark, logos, and application icons.
-
-If you fork, redistribute, or build on T3 Code's source code:
-
-- **Use your own branding.** Replace the T3 Code name, wordmark, logos, and application icons in any public fork, redistributed build, website, package, or app store listing.
-- **Be explicitly clear that your project is unofficial.** Do not use the T3 Code name, wordmark, logo, or branding in your own projects without making it unmistakably clear that your project is unofficial and not affiliated with or endorsed by T3 Tools, Inc.
-
-Using our name, wordmark, logo, or branding in a way that suggests official status or affiliation is trademark infringement and unlawful. **Any project indicating or implying that it is an official version of T3 Code when it is not will be pursued to the full extent of the law.**
-
-See [TRADEMARK.md](./TRADEMARK.md) for the full trademark and branding policy.
+- UniversalKi is an **unofficial, independent open-source fork** derived from the MIT-licensed [T3 Code](https://github.com/pingdotgg/t3code) repository (`Copyright (c) 2026 T3 Tools Inc.`).
+- UniversalKi is **not affiliated with, endorsed by, sponsored by, or maintained by T3 Tools, Inc.**
+- Selected bot-workspace, browser, handoff, drain-controller, and compatibility-gate designs were also adapted from MIT-licensed work in `rohit3a/t3code` (`feat/bots-v1`), credited in [NOTICE.md](./NOTICE.md) and source file headers.
+- The MIT license covers source code only and does not grant rights to T3 Tools, Inc.'s trademarks. See [TRADEMARK.md](./TRADEMARK.md) for T3 Tools, Inc.'s trademark policy.

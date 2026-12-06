@@ -12,6 +12,7 @@ import { useRemoteConnections } from "../../state/use-remote-environment-registr
 import { LocalEnvironmentList } from "./LocalEnvironmentList";
 import { PullRequestRoutingSettings } from "./PullRequestRoutingSettings";
 import { LinkedEnvironmentsSection } from "./LinkedEnvironmentsSection";
+import { PAIR_PC_LABEL, PCS_TITLE } from "../../universal/universalBuild";
 import { LinkSeveralEnvironmentsAction } from "./LinkSeveralEnvironments";
 
 export function ConnectionsRouteScreen() {
@@ -33,12 +34,12 @@ export function ConnectionsRouteScreen() {
   return (
     <View collapsable={false} className="flex-1 bg-sheet">
       <AppBar
-        title={gt("Environments")}
+        title={PCS_TITLE}
         onClose={() => navigation.goBack()}
         closeAccessibilityLabel={gt("Close environments")}
         actions={[
           {
-            accessibilityLabel: gt("Add environment"),
+            accessibilityLabel: PAIR_PC_LABEL,
             icon: "plus",
             onPress: () => navigation.navigate("ConnectionsNew"),
           },

@@ -9,6 +9,9 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   applyProviderInstanceSettings,
   brandProviderInstanceEntries,
+  chatProviderInstanceEntries,
+  providerInstanceEntriesFor,
+  resolveChatModelSelection,
   deriveProviderEntriesByEnvironment,
   deriveProviderInstanceEntries,
   getDefaultProviderInstanceModel,
@@ -16,6 +19,7 @@ import {
   resolveDefaultProviderModelSelection,
   resolveSelectableProviderInstance,
   shouldShowInstanceBadge,
+  starterModelSelection,
 } from "./providerInstances";
 
 function provider(input: {
@@ -649,5 +653,132 @@ describe("provider icon metadata", () => {
     expect(restoredEntry?.acpRegistryAgentId).toBe("swe-agent");
     expect(restoredEntry?.acpRegistryIconUrl).toBe(iconUrl);
     expect(restoredEntry?.enabled).toBe(true);
+  });
+});
+
+describe("Chat and Build provider lists", () => {
+  const api = ProviderDriverKind.make("universalApi");
+  const codex = ProviderDriverKind.make("codex");
+  const model = { slug: "fixture", name: "Fixture", isCustom: false, capabilities: null };
+  const providers = [
+    provider({ provider: codex, instanceId: "codex", models: [model] }),
+    provider({ provider: api, instanceId: "api-openai", models: [model] }),
+  ];
+  const settings = {
+    providerInstances: {
+      codex: { driver: codex, enabled: true },
+      "api-openai": { driver: api, enabled: true },
+    },
+    projectSettingsOverrides: {},
+  };
+  const chatProject = ProjectId.make("universal-project:chat-0123456789abcdef0123456789abcdef");
+  const ids = (entries: ReadonlyArray<{ instanceId: string }>) =>
+    entries.map((entry) => entry.instanceId);
+
+  it("keeps API keys out of Build, for projects and for older Agent conversations", () => {
+    expect(ids(providerInstanceEntriesFor(providers, settings, null))).toEqual(["codex"]);
+    expect(ids(providerInstanceEntriesFor(providers, settings, ProjectId.make("p1")))).toEqual([
+      "codex",
+    ]);
+    expect(
+      ids(
+        providerInstanceEntriesFor(
+          providers,
+          settings,
+          ProjectId.make("universal-project:agent-0123456789abcdef0123456789abcdef"),
+        ),
+      ),
+    ).toEqual(["codex"]);
+  });
+
+  it("offers API keys and accounts in Chat, API keys first", () => {
+    expect(ids(chatProviderInstanceEntries(providers, settings))).toEqual(["api-openai", "codex"]);
+    expect(ids(providerInstanceEntriesFor(providers, settings, chatProject)).sort()).toEqual([
+      "api-openai",
+      "codex",
+    ]);
+  });
+
+  it("leaves out accounts the person switched off for Chat, without touching Build", () => {
+    const excluded = {
+      ...settings,
+      universalChatExcludedInstances: [ProviderInstanceId.make("codex")],
+    };
+    expect(ids(chatProviderInstanceEntries(providers, excluded))).toEqual(["api-openai"]);
+    expect(ids(providerInstanceEntriesFor(providers, excluded, chatProject))).toEqual([
+      "api-openai",
+    ]);
+    expect(ids(providerInstanceEntriesFor(providers, excluded, null))).toEqual(["codex"]);
+  });
+
+  it("uses the saved Chat default while it works, and falls back when it does not", () => {
+    const entries = chatProviderInstanceEntries(providers, settings);
+    const saved = { instanceId: ProviderInstanceId.make("codex"), model: "fixture" };
+    expect(resolveChatModelSelection(providers, entries, saved)).toEqual(saved);
+    const fallback = resolveChatModelSelection(providers, entries, null);
+    expect(fallback?.instanceId).toBe("api-openai");
+    const gone = {
+      instanceId: ProviderInstanceId.make("removed"),
+      model: "fixture",
+    };
+    expect(resolveChatModelSelection(providers, entries, gone)?.instanceId).toBe("api-openai");
+  });
+
+  it("never falls back to an API key for Build, but keeps a chat's own choice", () => {
+    expect(resolveSelectableProviderInstance(providers, undefined)).toBe("codex");
+    expect(
+      resolveSelectableProviderInstance(providers, ProviderInstanceId.make("api-openai")),
+    ).toBe("api-openai");
+    expect(
+      resolveSelectableProviderInstance(
+        [provider({ provider: api, instanceId: "api-openai", models: [model] })],
+        undefined,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("returns nothing when no provider can be used", () => {
+    expect(resolveChatModelSelection([], [], null)).toBeNull();
+  });
+});
+
+describe("starterModelSelection", () => {
+  const opencode = ProviderDriverKind.make("opencode");
+  const codex = ProviderDriverKind.make("codex");
+  const hy4 = { instanceId: ProviderInstanceId.make("opencode"), model: "opencode/hy4-flash-free" };
+  const starting = provider({ provider: opencode, instanceId: "opencode", status: "warning" });
+  const openCodeReady = provider({
+    provider: opencode,
+    instanceId: "opencode",
+    models: [model("opencode/beam-free"), model("opencode/hy4-flash-free")],
+  });
+  const codexReady = provider({ provider: codex, instanceId: "codex", models: [model("gpt-5.5")] });
+  const entries = (...providers: ServerProvider[]) => deriveProviderInstanceEntries(providers);
+
+  it("waits while the saved Bots model's provider is still starting, as OpenCode does at launch", () => {
+    // The owner's test PC: HY4 saved, OpenCode not checked yet, so its built-in openai/gpt-5 was used.
+    expect(starterModelSelection(entries(starting, codexReady), hy4, false)).toBeUndefined();
+    expect(starterModelSelection(entries(openCodeReady, codexReady), hy4, false)).toEqual(hy4);
+  });
+
+  it("waits for providers to load, and for any still starting when nothing is saved", () => {
+    expect(starterModelSelection([], hy4, false)).toBeUndefined();
+    expect(starterModelSelection(entries(starting, codexReady), null, false)).toBeUndefined();
+    expect(starterModelSelection(entries(codexReady), null, false)).toEqual({
+      instanceId: "codex",
+      model: "gpt-5.5",
+    });
+  });
+
+  it("after waiting, uses a ready provider's own model, never a built-in stand-in", () => {
+    expect(starterModelSelection(entries(starting, codexReady), hy4, true)).toEqual({
+      instanceId: "codex",
+      model: "gpt-5.5",
+    });
+    expect(starterModelSelection(entries(starting), hy4, true)).toBeNull();
+    const readyWithoutModels = provider({ provider: opencode, instanceId: "opencode" });
+    expect(starterModelSelection(entries(readyWithoutModels), null, true)).toBeNull();
+    expect(DEFAULT_MODEL_BY_PROVIDER[opencode]).toBeDefined();
+    expect(starterModelSelection([], null, true)).toBeNull();
   });
 });

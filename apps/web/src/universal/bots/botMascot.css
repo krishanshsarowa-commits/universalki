@@ -1,0 +1,204 @@
+/* Code-driven cosmic mascot motion & expressions — lightweight GPU transforms only. */
+
+@keyframes uki-mascot-float {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-2.4px);
+  }
+}
+
+@keyframes uki-mascot-blink {
+  0%,
+  44%,
+  48%,
+  92%,
+  96%,
+  100% {
+    transform: scaleY(1);
+  }
+  46%,
+  94% {
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes uki-mascot-think {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(-1.8deg);
+  }
+  50% {
+    transform: translateY(-2.8px) rotate(1.8deg);
+  }
+}
+
+@keyframes uki-mascot-work {
+  0%,
+  100% {
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    transform: translateY(-3px) scale(1.03);
+  }
+}
+
+@keyframes uki-mascot-wait {
+  0%,
+  100% {
+    transform: translateY(0px) scale(1);
+  }
+  30% {
+    transform: translateY(-3.5px) scale(1.04);
+  }
+  60% {
+    transform: translateY(0px) scale(1);
+  }
+}
+
+@keyframes uki-mascot-happy {
+  0%,
+  100% {
+    transform: translateY(0px) scale(1);
+  }
+  40% {
+    transform: translateY(-4.5px) scale(1.06);
+  }
+}
+
+@keyframes uki-mascot-error {
+  0%,
+  100% {
+    transform: translateX(0px);
+  }
+  20% {
+    transform: translateX(-2.2px);
+  }
+  40% {
+    transform: translateX(2.2px);
+  }
+  60% {
+    transform: translateX(-1.4px);
+  }
+  80% {
+    transform: translateX(1.4px);
+  }
+}
+
+@keyframes uki-mascot-sleep {
+  0%,
+  100% {
+    transform: translateY(0px) scaleY(1);
+  }
+  50% {
+    transform: translateY(1.4px) scaleY(0.97);
+  }
+}
+
+@keyframes uki-mascot-spark {
+  0%,
+  100% {
+    opacity: 0.4;
+    transform: scale(0.82);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes uki-mascot-scan {
+  0%,
+  100% {
+    transform: translateX(-8px);
+    opacity: 0.35;
+  }
+  50% {
+    transform: translateX(8px);
+    opacity: 0.9;
+  }
+}
+
+[data-mascot-part="body"] {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* Keep idle and sleeping mascots static by default to avoid continuous 60 FPS GPU repaints;
+ * animate idle mascots on interaction (hover/focus) and keep active states visibly animated. */
+[data-mascot-animated="true"][data-expression="idle"]:hover [data-mascot-part="body"],
+button:hover [data-mascot-animated="true"][data-expression="idle"] [data-mascot-part="body"],
+button:focus-visible
+  [data-mascot-animated="true"][data-expression="idle"]
+  [data-mascot-part="body"],
+a:hover [data-mascot-animated="true"][data-expression="idle"] [data-mascot-part="body"],
+a:focus-visible [data-mascot-animated="true"][data-expression="idle"] [data-mascot-part="body"] {
+  animation: uki-mascot-float 4.2s ease-in-out infinite;
+}
+
+[data-mascot-animated="true"][data-expression="thinking"] [data-mascot-part="body"] {
+  animation: uki-mascot-think 2.4s ease-in-out infinite;
+}
+
+[data-mascot-animated="true"][data-expression="working"] [data-mascot-part="body"],
+[data-mascot-animated="true"][data-expression="browsing"] [data-mascot-part="body"] {
+  animation: uki-mascot-work 1.5s ease-in-out infinite;
+}
+
+[data-mascot-animated="true"][data-expression="waiting"] [data-mascot-part="body"] {
+  animation: uki-mascot-wait 1.8s ease-in-out infinite;
+}
+
+[data-mascot-animated="true"][data-expression="happy"] [data-mascot-part="body"] {
+  animation: uki-mascot-happy 1.2s ease-in-out infinite;
+}
+
+[data-mascot-animated="true"][data-expression="error"] [data-mascot-part="body"] {
+  animation: uki-mascot-error 0.9s ease-in-out 2;
+}
+
+[data-mascot-part="blink"] {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+[data-mascot-animated="true"][data-expression="idle"]:hover [data-mascot-part="blink"],
+button:hover [data-mascot-animated="true"][data-expression="idle"] [data-mascot-part="blink"],
+a:hover [data-mascot-animated="true"][data-expression="idle"] [data-mascot-part="blink"],
+[data-mascot-animated="true"][data-expression="working"] [data-mascot-part="blink"],
+[data-mascot-animated="true"][data-expression="waiting"] [data-mascot-part="blink"] {
+  animation: uki-mascot-blink 5.4s ease-in-out infinite;
+}
+
+[data-mascot-part="spark"] {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+[data-mascot-animated="true"][data-expression="idle"]:hover [data-mascot-part="spark"],
+button:hover [data-mascot-animated="true"][data-expression="idle"] [data-mascot-part="spark"],
+a:hover [data-mascot-animated="true"][data-expression="idle"] [data-mascot-part="spark"],
+[data-mascot-animated="true"][data-expression="thinking"] [data-mascot-part="spark"],
+[data-mascot-animated="true"][data-expression="working"] [data-mascot-part="spark"],
+[data-mascot-animated="true"][data-expression="browsing"] [data-mascot-part="spark"],
+[data-mascot-animated="true"][data-expression="waiting"] [data-mascot-part="spark"],
+[data-mascot-animated="true"][data-expression="happy"] [data-mascot-part="spark"] {
+  animation: uki-mascot-spark 1.6s ease-in-out infinite;
+}
+
+[data-mascot-animated="true"][data-expression="browsing"] [data-mascot-part="scan"],
+[data-mascot-animated="true"][data-expression="working"] [data-mascot-part="scan"],
+[data-mascot-animated="true"][data-expression="thinking"] [data-mascot-part="scan"] {
+  animation: uki-mascot-scan 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-mascot-part="body"],
+  [data-mascot-part="blink"],
+  [data-mascot-part="spark"],
+  [data-mascot-part="scan"] {
+    animation: none !important;
+  }
+}

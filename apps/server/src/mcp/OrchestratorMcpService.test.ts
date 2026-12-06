@@ -1643,6 +1643,7 @@ describe("OrchestratorMcpService provider resolution", () => {
     ({
       thread: {
         id: parentThreadId,
+        lineage: { rootThreadId: parentThreadId, parentThreadId: null, relationshipToParent: null },
         projectId,
         title: "MCP parent",
         createdBy: "user",
@@ -4235,6 +4236,182 @@ describe("OrchestratorMcpService provider resolution", () => {
         );
       }),
     );
+
+    describe("called from a bot", () => {
+      const ownProject = ProjectId.make(`universal-project:bot-${"a".repeat(32)}`);
+      const otherProject = ProjectId.make(`universal-project:bot-${"b".repeat(32)}`);
+      const callerId = ThreadId.make("universal-bot:caller");
+      const shell: OrchestrationV2ThreadShell = {
+        ...liveThreadShell(callerId, { activeRunId: null }),
+        projectId: ownProject,
+      };
+      const caller: McpInvocationScope = {
+        ...supervisedClient,
+        requestNamespace: "provider:bot",
+        thread: {
+          threadId: callerId,
+          providerSessionId: "provider:bot",
+          providerInstanceId: shell.providerInstanceId,
+        },
+        client: undefined,
+      };
+      const own = task({ id: ScheduledTaskId.make("scheduled-task:own"), projectId: ownProject });
+      const other = task({
+        id: ScheduledTaskId.make("scheduled-task:other"),
+        projectId: otherProject,
+      });
+      const build = task({ id: ScheduledTaskId.make("scheduled-task:build") });
+      const botService = (touched: Ref.Ref<number>) =>
+        layerOrchestratorService.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              NodeServices.layer,
+              NodeCrypto.layer,
+              Layer.mock(ThreadManagementService.ThreadManagementService)({
+                getThreadShell: () => Effect.succeed(null),
+                getThreadRecords: () => Effect.succeed(idleThreadProjection(shell)),
+              }),
+              ServerSettings.layerTest(),
+              Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
+              Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
+                list: () => Effect.succeed([]),
+              }),
+              Layer.mock(ProjectService.ProjectService)({}),
+              Layer.mock(SecretRequests.SecretRequests)({}),
+              Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+              Layer.mock(ScheduledTaskService.ScheduledTaskService)({
+                list: () => Effect.succeed({ tasks: [own, other, build] }),
+                upsert: () =>
+                  Ref.update(touched, (count) => count + 1).pipe(Effect.as({ task: own })),
+                delete: (input) =>
+                  Ref.update(touched, (count) => count + 1).pipe(Effect.as({ id: input.id })),
+              }),
+            ),
+          ),
+        );
+
+      it.effect("lists only its own, whatever project it asks for", () =>
+        Effect.gen(function* () {
+          const touched = yield* Ref.make(0);
+          const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+            Effect.provide(botService(touched)),
+          );
+          for (const input of [{}, { projectId: otherProject }, { projectId }]) {
+            const { tasks } = yield* mcp.listScheduledTasks(caller, input);
+            assert.deepEqual(
+              tasks.map((summary) => summary.scheduledTaskId),
+              [own.id],
+            );
+          }
+        }),
+      );
+
+      it.effect("runs an automation set up in a channel in a new thread, never the channel's", () =>
+        Effect.gen(function* () {
+          const workingThread = ThreadId.make(
+            `universal-bot:channel-${"c".repeat(32)}:bot-${"a".repeat(32)}`,
+          );
+          const workingShell: OrchestrationV2ThreadShell = {
+            ...liveThreadShell(workingThread, { activeRunId: null }),
+            projectId: ownProject,
+          };
+          const upserts: Array<ScheduledTaskUpsertInput> = [];
+          const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+            Effect.provide(
+              layerOrchestratorService.pipe(
+                Layer.provide(
+                  Layer.mergeAll(
+                    NodeServices.layer,
+                    NodeCrypto.layer,
+                    Layer.mock(ThreadManagementService.ThreadManagementService)({
+                      getThreadShell: () => Effect.succeed(null),
+                      getThreadRecords: () => Effect.succeed(idleThreadProjection(workingShell)),
+                    }),
+                    ServerSettings.layerTest(),
+                    Layer.mock(ProviderRegistry.ProviderRegistry)({
+                      getProviders: Effect.succeed([]),
+                    }),
+                    Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
+                      list: () => Effect.succeed([]),
+                    }),
+                    Layer.mock(ProjectService.ProjectService)({
+                      getById: () =>
+                        Effect.succeed({
+                          id: ownProject,
+                          title: "Bot",
+                          workspaceRoot: "/state/universal-workspaces/bot",
+                          defaultModelSelection: null,
+                        } as never),
+                    }),
+                    Layer.mock(SecretRequests.SecretRequests)({}),
+                    Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+                    Layer.mock(ScheduledTaskService.ScheduledTaskService)({
+                      list: () => Effect.succeed({ tasks: [own] }),
+                      upsert: (input) =>
+                        Effect.sync(() => {
+                          upserts.push(input);
+                          return { task: own };
+                        }),
+                    }),
+                  ),
+                ),
+              ),
+            ),
+          );
+          const scope: McpInvocationScope = {
+            ...caller,
+            thread: { ...caller.thread!, threadId: workingThread },
+          };
+          const schedule = { type: "interval", everyMs: 3_600_000 } as const;
+          yield* mcp.scheduleTask(scope, { projectId: ownProject, prompt: "Go", schedule });
+          yield* mcp.scheduleTask(scope, {
+            projectId: ownProject,
+            prompt: "Go",
+            schedule,
+            bindToCurrentThread: true,
+          });
+          yield* mcp.updateScheduledTask(scope, {
+            scheduledTaskId: own.id,
+            bindToCurrentThread: true,
+          });
+          assert.deepEqual(
+            upserts.map((input) => input.threadId),
+            [null, null, null],
+          );
+        }),
+      );
+
+      it.effect("can't set one up elsewhere, or change or delete another's", () =>
+        Effect.gen(function* () {
+          const touched = yield* Ref.make(0);
+          const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+            Effect.provide(botService(touched)),
+          );
+          const schedule = { type: "interval", everyMs: 3_600_000 } as const;
+          const refusalOf = <A>(call: Effect.Effect<A, { readonly message: string }>) =>
+            call.pipe(
+              Effect.flip,
+              Effect.map((failure) => failure.message),
+            );
+          const messages = yield* Effect.all([
+            refusalOf(
+              mcp.scheduleTask(caller, { projectId: otherProject, prompt: "Go", schedule }),
+            ),
+            refusalOf(mcp.scheduleTask(caller, { projectId, prompt: "Go", schedule })),
+            refusalOf(
+              mcp.updateScheduledTask(caller, { scheduledTaskId: other.id, enabled: false }),
+            ),
+            refusalOf(
+              mcp.updateScheduledTask(caller, { scheduledTaskId: build.id, enabled: false }),
+            ),
+            refusalOf(mcp.deleteScheduledTask(caller, { scheduledTaskId: other.id })),
+            refusalOf(mcp.deleteScheduledTask(caller, { scheduledTaskId: build.id })),
+          ]);
+          for (const message of messages) assert.include(message, "its own automations");
+          assert.equal(yield* Ref.get(touched), 0);
+        }),
+      );
+    });
 
     it.effect("lists only the named task within the requested project", () =>
       Effect.gen(function* () {

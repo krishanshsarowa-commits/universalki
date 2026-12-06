@@ -106,6 +106,22 @@ describe("resolveThreadReferenceCopyTarget", () => {
     });
   });
 
+  it("copies the in-app reference when the build has no hosted app (UniversalKi)", () => {
+    const target = resolveThreadReferenceCopyTarget({
+      ...thread,
+      linkedPullRequestUrl: null,
+      hostedAppUrl: null,
+    });
+    const pasted = decodeComposerContextFragment(encodeComposerContextFragment(target!.fragment!));
+    const record = pasted!.records[0]!;
+    expect(target!.value).not.toContain("t3.codes");
+    expect(target!.value).toBe(`[Fix the login flow](t3-context://v1/thread/${record.contextId})`);
+    // Already the composer's chip text, so pasting leaves it as it is; the fragment brings the record.
+    expect(threadLinkContextReferences(target!.value, pasted!.records, () => undefined).text).toBe(
+      target!.value,
+    );
+  });
+
   it("links through the build's hosted app", () => {
     expect(
       resolveThreadReferenceCopyTarget({ ...thread, hostedAppUrl: "https://preview.t3.codes" })

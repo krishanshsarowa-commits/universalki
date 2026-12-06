@@ -38,6 +38,14 @@ import { linkedEnvironmentPrefillAtom } from "./linkedEnvironmentPrefill";
 import { splitEnvironmentSections } from "./environmentSections";
 import { leaveSettingsPage } from "../settings/settings-navigation";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
+import { GalaxyBackdrop } from "../../universal/GalaxyBackdrop";
+import { PAIR_PC_LABEL } from "../../universal/universalBuild";
+import {
+  pairingErrorMessage,
+  PAIRING_CODE_PLACEHOLDER,
+  PAIRING_FORM_NOTE,
+  PAIRING_SCAN_HINT,
+} from "../../universal/pairingMessages";
 import { m } from "../../i18n/messages";
 
 type ConnectionsNewRouteParams = {
@@ -95,7 +103,7 @@ function PairingForm({
     ownAttempt,
   );
   const connecting = isSubmitting || autoConnect.connecting;
-  const pairingConnectionError = submitError ?? autoConnect.error;
+  const pairingConnectionError = pairingErrorMessage(submitError ?? autoConnect.error);
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const screenFocused = useIsFocused();
   const [scannerLocked, setScannerLocked] = useState(false);
@@ -200,16 +208,12 @@ function PairingForm({
 
   return (
     <SettingsScreen
-      title={
-        linked
-          ? gt("Connect to {environment}", { environment: linked.label })
-          : gt("Add environment")
-      }
+      title={linked ? gt("Connect to {environment}", { environment: linked.label }) : PAIR_PC_LABEL}
       actions={[
         {
           accessibilityLabel: connecting
             ? gt("Connecting", { $context: "connection status" })
-            : gt("Add environment"),
+            : PAIR_PC_LABEL,
           loading: connecting,
           icon: "checkmark",
           tintColor: headerIconColor,
@@ -220,6 +224,7 @@ function PairingForm({
         },
       ]}
     >
+      <GalaxyBackdrop kind="reading" />
       <ScrollView
         nestedScrollEnabled
         contentInsetAdjustmentBehavior="automatic"
@@ -262,7 +267,7 @@ function PairingForm({
               <View className="ml-4 border-t border-border-subtle" />
               <PairingInputRow
                 label={gt("Code", { $context: "pairing code field" })}
-                placeholder={gt("Pairing code")}
+                placeholder={PAIRING_CODE_PLACEHOLDER}
                 returnKeyType="go"
                 value={codeInput}
                 onChangeText={handleCodeChange}
@@ -281,12 +286,10 @@ function PairingForm({
               {pairingConnectionError ??
                 (linked
                   ? gt(
-                      "Create a pairing code on {environment}, in its Settings → Sharing & access or with `t3 auth pairing create`, and enter it here.",
+                      "Create a pairing code on {environment}, in its Settings → Sharing & access or with `universalki auth pairing create`, and enter it here.",
                       { environment: linked.label },
                     )
-                  : gt(
-                      "For machines on your local network or tailnet. The machine keeps its own provider credentials.",
-                    ))}
+                  : PAIRING_FORM_NOTE)}
             </Text>
           </View>
 
@@ -383,9 +386,7 @@ function PairingScanCard(props: {
           )}
         </View>
         <Text className={cn("text-center text-sm", light ? "text-black/70" : "text-white/80")}>
-          {gt("Scan the code from {command} or desktop Connections settings", {
-            command: "t3 pair",
-          })}
+          {PAIRING_SCAN_HINT}
         </Text>
       </View>
     </Pressable>

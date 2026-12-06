@@ -71,6 +71,8 @@ export function AndroidHomeFabLayout(props: ComponentProps<typeof SharedAndroidH
           size={size}
           expanded={floatingTabsEnabled ? false : expanded}
           onPress={props.onStartNewTask}
+          {...(props.label ? { label: props.label } : {})}
+          {...(props.icon ? { icon: props.icon } : {})}
           className="absolute"
           style={
             floatingTabsEnabled

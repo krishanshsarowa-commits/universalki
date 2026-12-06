@@ -1,3 +1,9 @@
+import { UniversalService } from "../universal/UniversalService.ts";
+import { UniversalStore } from "../universal/UniversalStore.ts";
+import { UniversalApps } from "../universal/UniversalApps.ts";
+import { UniversalBotDesigner } from "../universal/UniversalBotDesigner.ts";
+import { UniversalHandoffs } from "../universal/UniversalHandoffs.ts";
+import { UniversalInbox } from "../universal/UniversalInbox.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -58,6 +64,12 @@ import budget from "./agentContextBudget.json" with { type: "json" };
 
 // Registration only stores tool definitions, so the handlers' services are never called.
 const toolHandlerServices = Layer.mergeAll(
+  Layer.mock(UniversalService)({}),
+  Layer.mock(UniversalStore)({}),
+  Layer.mock(UniversalApps)({}),
+  Layer.mock(UniversalBotDesigner)({}),
+  Layer.mock(UniversalHandoffs)({}),
+  Layer.mock(UniversalInbox)({}),
   Layer.mock(AnalyticsService)({}),
   Layer.mock(AssetSigner)({}),
   Layer.mock(DeviceService)({}),

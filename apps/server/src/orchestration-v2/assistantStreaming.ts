@@ -109,6 +109,9 @@ export function splitBufferedAssistantText(text: string): { ready: string; rest:
   return { ready: text.slice(0, boundary), rest: text.slice(boundary) };
 }
 
+/** UniversalKi Chat shows words as they arrive, like any chat app, at a pace the screen can use. */
+const LIVE_INTERVAL_MS = 80;
+
 // Long enough to ride out normal gaps between chunks; short enough that text written before a
 // long tool call or background wait does not look lost.
 const ASSISTANT_IDLE_FLUSH_MS = 800;
@@ -154,10 +157,11 @@ function withText(
 /**
  * Paragraph mode delivers streamed text at Markdown boundaries, at most every 400ms. A snapshot
  * held back that way is delivered whole once its message has been idle for `idleFlushMs`, so a
- * provider that pauses mid-turn still shows everything it wrote.
+ * provider that pauses mid-turn still shows everything it wrote. Live mode (UniversalKi Chat and
+ * bots) delivers the whole text so far, at most every `LIVE_INTERVAL_MS`.
  */
 export function makeAssistantStreamingFilter(
-  mode: ResponseStreamingMode,
+  mode: ResponseStreamingMode | "live",
   idleFlushMs = ASSISTANT_IDLE_FLUSH_MS,
 ) {
   const tracks = new Map<string, StreamTrack>();
@@ -200,9 +204,13 @@ export function makeAssistantStreamingFilter(
         });
         return null;
       };
-      if (previous && now - previous.at < 400) return hold();
-      const scan = advanceScan(previous?.scan ?? EMPTY_SCAN, message.text);
-      const boundary = readyBoundary(scan);
+      if (previous && now - previous.at < (mode === "live" ? LIVE_INTERVAL_MS : 400)) return hold();
+      // Live mode shows everything so far, so it needs no Markdown boundary scan.
+      const scan =
+        mode === "live"
+          ? (previous?.scan ?? EMPTY_SCAN)
+          : advanceScan(previous?.scan ?? EMPTY_SCAN, message.text);
+      const boundary = mode === "live" ? message.text.length : readyBoundary(scan);
       const ready = boundary === -1 ? "" : message.text.slice(0, boundary);
       // An idle delivery may already show more than the next boundary; never shrink it. A
       // provider rewrite or truncation is not a prefix and replaces it.

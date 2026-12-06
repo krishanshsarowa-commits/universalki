@@ -23,6 +23,9 @@ import {
   resolveMobileThemeIds,
   themeColorWithAlpha,
   themeColorToNativeColor,
+  mobileThemeAppearances,
+  resolveShownMobileTheme,
+  solidMobileThemeColors,
 } from "./mobileTheme";
 
 function relativeLuminance(hex: string): number {
@@ -67,11 +70,12 @@ describe("mobile themes", () => {
     );
   });
 
-  it.each(MOBILE_THEME_IDS)("uses the web color roles for %s in both appearances", (themeId) => {
-    for (const appearance of ["light", "dark"] as const) {
+  it.each(MOBILE_THEME_IDS)("uses the web color roles for %s in its appearances", (themeId) => {
+    for (const appearance of mobileThemeAppearances(themeId)) {
       const theme = BUILT_IN_THEMES.find((candidate) => candidate.id === themeId);
+      // Drawn on the canvas: Orange Galaxy's see-through colours become solid; T3's are unchanged.
       const colors = theme
-        ? getThemeColorsForAppearance(theme, appearance)!
+        ? solidMobileThemeColors(getThemeColorsForAppearance(theme, appearance)!)
         : appearance === "dark"
           ? T3_CODE_DARK_THEME_COLORS
           : T3_CODE_LIGHT_THEME_COLORS;
@@ -160,7 +164,7 @@ describe("mobile themes", () => {
   });
 
   it.each(MOBILE_THEME_IDS)("separates %s filled groups from their sheets", (themeId) => {
-    for (const appearance of ["light", "dark"] as const) {
+    for (const appearance of mobileThemeAppearances(themeId)) {
       const generated = readGeneratedMobileThemeVariables(
         themeId === DEFAULT_MOBILE_THEME_ID ? appearance : `${themeId}-${appearance}`,
       );
@@ -321,5 +325,31 @@ describe("mobile themes", () => {
         contrastRatio(variables["--color-md-user-code-text"], codeSurface),
       ).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  it("keeps UniversalKi's dark-only themes dark, as on the PC", () => {
+    expect(mobileThemeAppearances("orange-galaxy")).toEqual(["dark"]);
+    expect(mobileThemeAppearances("uni-style-1")).toEqual(["dark"]);
+    expect(mobileThemeAppearances("t3-chat")).toEqual(["light", "dark"]);
+    expect(mobileThemeAppearances(DEFAULT_MOBILE_THEME_ID)).toEqual(["light", "dark"]);
+    expect(getMobileThemeVariables("orange-galaxy", "light")).toEqual(
+      getMobileThemeVariables("orange-galaxy", "dark"),
+    );
+    expect(resolveShownMobileTheme({ light: "orange-galaxy", dark: "t3-chat" }, "light")).toEqual({
+      themeIds: { light: "orange-galaxy", dark: "orange-galaxy" },
+      appearance: "dark",
+    });
+    const t3Pair = { light: "t3-chat", dark: "t3-chat" } as const;
+    expect(resolveShownMobileTheme(t3Pair, "light")).toEqual({
+      themeIds: t3Pair,
+      appearance: "light",
+    });
+  });
+
+  it("draws Orange Galaxy's glass solid before choosing text colours", () => {
+    const variables = getMobileThemeVariables("orange-galaxy", "dark");
+    for (const role of ["--color-card", "--color-grouped-card", "--color-thread-selected"] as const)
+      expect(variables[role]).toMatch(/^#[\da-f]{6}$/i);
+    expect(solidMobileThemeColors(T3_CHAT_THEME.colors)).toEqual(T3_CHAT_THEME.colors);
   });
 });

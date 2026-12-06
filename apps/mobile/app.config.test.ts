@@ -21,7 +21,7 @@ async function loadConfig(variant: string | undefined) {
 
 it.each(["prod", ""])("rejects APP_VARIANT=%j before selecting production IDs", async (value) => {
   await expect(loadConfig(value)).rejects.toThrow(
-    "APP_VARIANT must be development, preview, or production.",
+    "APP_VARIANT must be development, preview, production, or universalki.",
   );
 });
 
@@ -44,4 +44,59 @@ it.each([
     { scheme: "https", host, pathPrefix: "/threads/" },
   ]);
   expect(assetLinks.map((link) => link.target.package_name)).toContain(identifier);
+});
+
+it("builds UniversalKi with its own identity and none of T3's hosted services", async () => {
+  const config = await loadConfig("universalki");
+  expect(config.name).toBe("UniversalKi");
+  expect(config.ios?.bundleIdentifier).toBe("com.universalki.app");
+  expect(config.android?.package).toBe("com.universalki.app");
+  expect(config.scheme).toBe("universalki");
+  expect(config.version).toBe("0.9.1");
+  expect(config.android?.versionCode).toBe(10);
+  expect(config.userInterfaceStyle).toBe("dark");
+  expect(config.owner).toBeUndefined();
+  expect(config.updates).toEqual({ enabled: false });
+  expect(config.android?.intentFilters).toEqual([]);
+  expect(config.android?.googleServicesFile).toBeUndefined();
+  expect(config.ios?.associatedDomains).toEqual([]);
+  expect(config.extra?.relay).toEqual({ url: null });
+  expect(config.extra?.clerk).toEqual({ publishableKey: null, jwtTemplate: null });
+  expect(config.extra?.observability).toEqual({
+    tracesUrl: null,
+    tracesDataset: null,
+    tracesToken: null,
+  });
+  // A local stand-in ID (expo-observe will not start without one), never T3's Expo project.
+  expect(config.extra?.eas?.observe).toEqual({ endpointUrl: "https://observe.invalid" });
+  expect(config.extra?.eas?.projectId).toMatch(/^[\da-f-]{36}$/);
+  expect(config.extra?.eas?.projectId).not.toBe("d763fcb8-d37c-41ea-a773-b54a0ab4a454");
+  const text = JSON.stringify(config);
+  for (const host of ["u.expo.dev", "relay.t3.codes", "api.axiom.co", "app.t3.codes"])
+    expect(text).not.toContain(host);
+  expect(config.plugins).toContain("./plugins/withoutGoogleUsageReports.cjs");
+  expect(config.plugins).toContain("./plugins/withAndroidReleaseSigning.cjs");
+});
+
+it("accepts UNIVERSALKI_ANDROID_VERSION_CODE overrides and rejects invalid values", async () => {
+  vi.stubEnv("UNIVERSALKI_ANDROID_VERSION_CODE", "11");
+  const bumped = await loadConfig("universalki");
+  expect(bumped.android?.versionCode).toBe(11);
+
+  vi.stubEnv("UNIVERSALKI_ANDROID_VERSION_CODE", "0");
+  await expect(loadConfig("universalki")).rejects.toThrow(
+    "UNIVERSALKI_ANDROID_VERSION_CODE must be a positive integer.",
+  );
+
+  vi.stubEnv("UNIVERSALKI_ANDROID_VERSION_CODE", "eight");
+  await expect(loadConfig("universalki")).rejects.toThrow(
+    "UNIVERSALKI_ANDROID_VERSION_CODE must be a positive integer.",
+  );
+});
+
+it("keeps T3's production build's Google usage reports and signing as T3 ships them", async () => {
+  const config = await loadConfig("production");
+  expect(config.plugins).not.toContain("./plugins/withoutGoogleUsageReports.cjs");
+  expect(config.plugins).not.toContain("./plugins/withAndroidReleaseSigning.cjs");
+  expect(config.android?.versionCode).toBeUndefined();
 });

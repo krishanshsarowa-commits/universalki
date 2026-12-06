@@ -104,6 +104,8 @@ import { holdLaunchSplashForHomeRows, settleLaunchSplashHomeRows } from "./home-
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { ThreadListFilters } from "./ThreadListFilters";
 import { deriveHomeEmptyState } from "./home-empty-state";
+import { GalaxyBackdrop, UniversalKiHomeHero } from "../../universal/GalaxyBackdrop";
+import { PAIR_PC_LABEL } from "../../universal/universalBuild";
 
 interface HomeScreenProps {
   /** Whether this list is the one on screen; see `useHomeRouteVisible`. */
@@ -651,12 +653,12 @@ export function HomeScreen(props: HomeScreenProps) {
               <EmptyState
                 title={emptyState.title}
                 detail={emptyState.detail}
-                actionLabel={emptyState.showsAddEnvironment ? gt("Add environment") : undefined}
+                actionLabel={emptyState.showsAddEnvironment ? PAIR_PC_LABEL : undefined}
                 onAction={emptyState.showsAddEnvironment ? props.onAddConnection : undefined}
                 action={
                   Platform.OS === "android" && emptyState.showsAddEnvironment ? (
                     <FloatingActionButton
-                      label={gt("Add environment")}
+                      label={PAIR_PC_LABEL}
                       icon="plus"
                       variant="extended"
                       tone="primary"
@@ -678,7 +680,15 @@ export function HomeScreen(props: HomeScreenProps) {
     );
   }
 
-  const listHeader = Platform.OS === "ios" ? undefined : <HomeTopContentSpacer />;
+  const listHeader =
+    Platform.OS === "ios" ? (
+      <UniversalKiHomeHero />
+    ) : (
+      <>
+        <HomeTopContentSpacer />
+        <UniversalKiHomeHero />
+      </>
+    );
 
   const v2ListHeader = (
     <>
@@ -751,6 +761,8 @@ export function HomeScreen(props: HomeScreenProps) {
   if (Platform.OS === "android" && threadListV2Items.length === 0) {
     return (
       <ScreenContent surface="screen">
+        <GalaxyBackdrop kind="home" />
+        <UniversalKiHomeHero />
         <View
           className="flex-1 items-center justify-center px-4"
           style={{ paddingBottom: insets.bottom }}
@@ -764,6 +776,7 @@ export function HomeScreen(props: HomeScreenProps) {
   return (
     <View className={containerClassName}>
       <ScreenContent surface="screen">
+        <GalaxyBackdrop kind="home" />
         <View className={cn("flex-1", Platform.OS !== "android" && contentBackground)}>
           <SwipeableScrollGateProvider enabled={swipeEnabled} activation={swipeRowActivation}>
             <GestureDetector gesture={homeScrollGesture}>

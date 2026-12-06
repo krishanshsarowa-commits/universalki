@@ -56,6 +56,8 @@ import {
   searchSlashCommandItems,
   slashCommandItemsForPromptPosition,
 } from "./composerSlashCommandSearch";
+import { filterBotMentions } from "../../universal/bots/BotMentionPopup";
+import { useBots } from "../../universal/bots/useBots";
 
 const COMPOSER_PULL_REQUEST_LIST_LIMIT = 99;
 const COMPOSER_PULL_REQUEST_RESULT_LIMIT = 12;
@@ -109,6 +111,7 @@ export function useComposerMenuItems({
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const { bots: universalBots } = useBots(composerTrigger?.kind === "path" ? environmentId : null);
   // Thread mentions rank by recency as of when the composer mounted.
   const [now] = useState(() => Date.now());
   const composerTriggerKind = composerTrigger?.kind ?? null;
@@ -212,6 +215,15 @@ export function useComposerMenuItems({
     if (!composerTrigger) return [];
     if (composerTrigger.kind === "path") {
       return [
+        ...filterBotMentions(universalBots, composerTrigger.query).map((bot) => ({
+          id: `bot:${bot.id}`,
+          type: "bot" as const,
+          botId: bot.id,
+          handle: bot.handle,
+          avatar: bot.avatar,
+          label: `@${bot.handle}`,
+          description: bot.name,
+        })),
         ...matchComposerThreadItems(
           {
             shells: environmentThreadShells,

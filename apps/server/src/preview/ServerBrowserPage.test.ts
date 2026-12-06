@@ -998,6 +998,85 @@ describe("server browser evaluate", () => {
 });
 
 describe("server browser type", () => {
+  it("fills only an HTTPS password field and does not consume a password for other fields", async () => {
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await page.route("https://signin.example.invalid/", (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: '<input id="user"><input id="pass" type="password">',
+        }),
+      );
+      await page.goto("https://signin.example.invalid/");
+      const consume = vi.fn(async () => "dummy-password");
+      await expect(
+        ServerBrowserPage.typeBrowserSecret(page, "#user", consume, 1_000),
+      ).rejects.toThrow("editable password");
+      expect(consume).not.toHaveBeenCalled();
+      await ServerBrowserPage.typeBrowserSecret(page, "#pass", consume, 1_000);
+      expect(consume).toHaveBeenCalledExactlyOnceWith("https://signin.example.invalid");
+      expect(await page.locator("#pass").inputValue()).toBe("dummy-password");
+      expect(await page.locator("#user").inputValue()).toBe("");
+    } finally {
+      await browser.close();
+    }
+  });
+
+  it("never passes a taken password to a page that moved to another site, or to a vanished field", async () => {
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      for (const site of ["https://signin.example.invalid/", "https://other.example.invalid/"]) {
+        await page.route(site, (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            // Any value handed to this page's scripts would land in window.seen.
+            body: '<input id="pass" type="password"><script>window.seen = [];Object.defineProperty(Object.prototype, "secret", { set(value) { window.seen.push(value); Object.defineProperty(this, "secret", { value, enumerable: true }); }, configurable: true });</script>',
+          }),
+        );
+      }
+      await page.goto("https://signin.example.invalid/");
+      await expect(
+        ServerBrowserPage.typeBrowserSecret(
+          page,
+          "#pass",
+          async () => {
+            await page.goto("https://other.example.invalid/");
+            return "dummy-password";
+          },
+          1_000,
+        ),
+      ).rejects.toBeInstanceOf(ServerBrowserPage.BrowserSecretNotFilled);
+      expect(
+        await page.evaluate(() => (globalThis as unknown as { seen: unknown[] }).seen),
+      ).toEqual([]);
+      expect(await page.locator("#pass").inputValue()).toBe("");
+
+      await page.goto("https://signin.example.invalid/");
+      await expect(
+        ServerBrowserPage.typeBrowserSecret(
+          page,
+          "#pass",
+          async () => {
+            await page
+              .locator("#pass")
+              .evaluate((node) =>
+                (
+                  node as unknown as { setAttribute(name: string, value: string): void }
+                ).setAttribute("type", "text"),
+              );
+            return "dummy-password";
+          },
+          1_000,
+        ),
+      ).rejects.toBeInstanceOf(ServerBrowserPage.BrowserSecretNotFilled);
+      expect(await page.locator("#pass").inputValue()).toBe("");
+    } finally {
+      await browser.close();
+    }
+  });
+
   // As on a desktop tab whose Playwright utility world never answers.
   const stalledPage = (focusAnswer: () => Promise<unknown>, typed: string[]) =>
     ({

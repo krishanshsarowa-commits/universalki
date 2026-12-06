@@ -1,6 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
+  T3_CODE_BROWSER_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
@@ -8,6 +10,21 @@ import {
   t3OrchestrationPrompt,
   t3OrchestrationSystemPrompt,
 } from "./orchestrationInstructions.ts";
+
+describe("T3 browser instructions", () => {
+  it("keep browser work on UniversalKi's preview_* tools and give Claude the ToolSearch line", () => {
+    assert.include(T3_CODE_BROWSER_TOOL_INSTRUCTIONS, "`preview_open`");
+    assert.include(T3_CODE_BROWSER_TOOL_INSTRUCTIONS, "Never switch to a separate browser tool");
+    assert.notInclude(T3_CODE_BROWSER_TOOL_INSTRUCTIONS, "ToolSearch");
+    const loadLine =
+      " Load them with ToolSearch `select:mcp__t3-code__preview_status,mcp__t3-code__preview_open,mcp__t3-code__preview_navigate,mcp__t3-code__preview_snapshot,mcp__t3-code__preview_act,mcp__t3-code__preview_wait_for`.";
+    assert.include(T3_CODE_BROWSER_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH, loadLine);
+    assert.equal(
+      T3_CODE_BROWSER_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH.replace(loadLine, ""),
+      T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
+    );
+  });
+});
 
 describe("T3 device instructions", () => {
   it("route device work through device_open and give Claude the line that loads the tools", () => {

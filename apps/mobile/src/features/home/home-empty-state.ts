@@ -2,6 +2,7 @@ import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 import { isWorkspaceCatalogPending, type WorkspaceState } from "../../state/workspaceModel";
+import { isUniversalKiBuild } from "../../universal/universalBuild";
 
 export interface HomeEmptyState {
   readonly title: string;
@@ -37,8 +38,12 @@ function deriveEmptyState(
 
   if (!catalogState.hasConnections) {
     return {
-      title: resolve(msg("No environments connected")),
-      detail: resolve(msg("Add an environment to load projects and start coding sessions.")),
+      title: isUniversalKiBuild
+        ? resolve(msg("No PC paired yet"))
+        : resolve(msg("No environments connected")),
+      detail: isUniversalKiBuild
+        ? resolve(msg("Pair with your PC to see its projects and start tasks."))
+        : resolve(msg("Add an environment to load projects and start coding sessions.")),
       loading: false,
     };
   }

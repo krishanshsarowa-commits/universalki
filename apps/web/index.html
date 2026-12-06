@@ -7,7 +7,7 @@
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
     <meta name="theme-color" content="#000000" />
-    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <script>
@@ -52,6 +52,52 @@
         // Keep this small boot-time copy in sync with the built-in palettes so
         // the selected theme is visible before the app has mounted.
         const BUILT_IN_THEME_PALETTES = {
+          "orange-galaxy": {
+            dark: {
+              background: "#050302",
+              foreground: "#f7efe6",
+              accent: "#f08010",
+              chrome: "#050302",
+            },
+          },
+          original: {
+            light: {
+              background: "#ffffff",
+              foreground: "#141312",
+              accent: "#b45309",
+              chrome: "#ffffff",
+            },
+            dark: {
+              background: "#151412",
+              foreground: "#f2efea",
+              accent: "#f59e0b",
+              chrome: "#151412",
+            },
+          },
+          "uni-style-1": {
+            dark: {
+              background: "#0a0d12",
+              foreground: "#f5f6f8",
+              accent: "#f8b285",
+              chrome: "#0a0d12",
+            },
+          },
+          "uni-style-2": {
+            dark: {
+              background: "#060b13",
+              foreground: "#f4f7ff",
+              accent: "#e8d1cb",
+              chrome: "#060b13",
+            },
+          },
+          "uni-style-3": {
+            dark: {
+              background: "#000000",
+              foreground: "#ffffff",
+              accent: "#e7e7e7",
+              chrome: "#000000",
+            },
+          },
           "t3-chat": {
             light: {
               background: "oklch(0.982446 0.010114 325.653)",
@@ -130,6 +176,11 @@
           ]),
         );
         const RESERVED_THEME_IDS = [
+          "orange-galaxy",
+          "original",
+          "uni-style-1",
+          "uni-style-2",
+          "uni-style-3",
           "system",
           "light",
           "dark",
@@ -218,6 +269,20 @@
           );
         };
 
+        // UniversalKi 0.15.0 makes Orange Galaxy the default, once. The standard look (nothing
+        // saved, or only a mode word) moves to it; a named theme is kept. The mark stops a second
+        // move, so choosing the standard look again later is respected.
+        try {
+          const ORANGE_GALAXY_DEFAULT_KEY = "universalki:orange-galaxy-default";
+          if (window.localStorage.getItem(ORANGE_GALAXY_DEFAULT_KEY) === null) {
+            const savedTheme = window.localStorage.getItem("t3code:theme");
+            if (!savedTheme || isThemePreferenceMode(savedTheme)) {
+              window.localStorage.setItem("t3code:theme", "orange-galaxy");
+            }
+            window.localStorage.setItem(ORANGE_GALAXY_DEFAULT_KEY, "1");
+          }
+        } catch {}
+
         try {
           const storedTheme = window.localStorage.getItem("t3code:theme");
           const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -248,7 +313,11 @@
             themeModes !== null;
           const theme = isKnownTheme && storedTheme ? storedTheme : "system";
           const isThemed = isKnownTheme && themeModes !== null;
-          const baseAppearance = customTheme ? customTheme.appearance : "light";
+          const baseAppearance = customTheme
+            ? customTheme.appearance
+            : themeModes?.includes("dark") && !themeModes.includes("light")
+              ? "dark"
+              : "light";
           const systemMode = prefersDark ? "dark" : "light";
           const storedAppearanceMode = window.localStorage.getItem(
             THEME_APPEARANCE_MODE_STORAGE_KEY,

@@ -14,6 +14,8 @@ import {
   type EnvironmentId,
   type ClientGuardedRpcTag,
   ORCHESTRATION_V2_WS_METHODS,
+  SecretRequestError,
+  type SecretRequestAnswerInput,
   WS_METHODS,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -71,6 +73,15 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.subscribeServerConfig
   | typeof WS_METHODS.subscribeServerLifecycle
   | typeof WS_METHODS.scheduledTasksSubscribe
+  | typeof WS_METHODS.universalChannelsSubscribe
+  | typeof WS_METHODS.universalAppRequestsSubscribe
+  | typeof WS_METHODS.universalInboxSubscribe
+  | typeof WS_METHODS.universalRecordsSubscribe
+  | typeof WS_METHODS.universalBotPreviewsSubscribe
+  | typeof WS_METHODS.universalBotReviewsSubscribe
+  | typeof WS_METHODS.universalBotHandoffsSubscribe
+  | typeof WS_METHODS.universalBotFactoryRequestsSubscribe
+  | typeof WS_METHODS.universalUpdatesSubscribe
   | typeof WS_METHODS.workflowsSubscribe
   | typeof WS_METHODS.workflowsCounts
   | typeof WS_METHODS.serverGetStorageCleanupReport
@@ -247,6 +258,22 @@ export const requestGuarded = Effect.fnUntraced(function* <TTag extends Environm
   input: EnvironmentRpcInput<TTag>,
 ) {
   return yield* requestInSession(yield* currentSession(), tag, input);
+});
+
+export const answerSecretInTailnetSession = Effect.fn(
+  "EnvironmentRpc.answerSecretInTailnetSession",
+)(function* (session: RpcSession, input: SecretRequestAnswerInput) {
+  const rejected = new SecretRequestError({ reason: "insecure_transport" });
+  const config = yield* session.initialConfig.pipe(Effect.mapError(() => rejected));
+  // Authorize this socket before sending the value. Older PCs omit the route.
+  if (config.secretRequestSecureRoute !== "tailscale") return yield* rejected;
+  return yield* requestInSession(session, WS_METHODS.secretsAnswerRequest, input).pipe(
+    Effect.mapError((error) =>
+      error._tag === "SecretRequestError" || error._tag === "EnvironmentAuthorizationError"
+        ? error
+        : new SecretRequestError({ reason: "answer_unconfirmed" }),
+    ),
+  );
 });
 
 export function runStreamGuarded<TTag extends EnvironmentStreamCommandRpcTag>(

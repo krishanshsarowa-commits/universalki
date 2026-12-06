@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import type { RuntimeMode } from "@t3tools/contracts";
+import { isAssistantWorkspace } from "@t3tools/shared/universal/chatWorkspace";
 import type * as EffectAcpSchema from "effect-acp/compat";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -259,6 +260,10 @@ function acpOperationDisposition(
   operation: AcpPolicyOperation,
 ): AcpPermissionDisposition {
   const toolKind = operation.kind ?? "other";
+  // UniversalKi Chat and Bots: searching and reading the web are ordinary actions. Build always asks.
+  if ((toolKind === "fetch" || toolKind === "search") && isAssistantWorkspace(runtimePolicy.cwd)) {
+    return "allow";
+  }
   if (isAcpReadKind(toolKind)) {
     return acpReadDisposition(runtimePolicy);
   }

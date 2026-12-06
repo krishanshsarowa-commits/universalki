@@ -132,6 +132,8 @@ export interface ServerClientSessionRecord {
   readonly expiresAt: string;
   readonly lastConnectedAt: string | null;
   readonly connected: boolean;
+  /** UniversalKi: the live connection's address, only while connected (newer servers). */
+  readonly connectedFrom?: string;
   readonly current: boolean;
 }
 

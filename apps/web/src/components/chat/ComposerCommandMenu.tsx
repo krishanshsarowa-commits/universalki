@@ -14,6 +14,7 @@ import {
   type ScopedThreadRef,
   type ServerProviderSkill,
   type ServerProviderSlashCommand,
+  type UniversalBotAvatar,
 } from "@t3tools/contracts";
 import {
   BlocksIcon,
@@ -37,6 +38,7 @@ import { PierreEntryIcon } from "./PierreEntryIcon";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ComposerBanner } from "./ComposerBanner";
 import { resolvePullRequestState } from "../pullRequest/pullRequestPresentation";
+import { BotAvatar } from "../../universal/bots/BotAvatar";
 
 export type ComposerCommandItem =
   | {
@@ -102,6 +104,15 @@ export type ComposerCommandItem =
       providerDisplayName: string;
       acpRegistryAgentId: string | undefined;
       acpRegistryIconUrl: string | undefined;
+      label: string;
+      description: string;
+    }
+  | {
+      id: string;
+      type: "bot";
+      botId: string;
+      handle: string;
+      avatar: UniversalBotAvatar;
       label: string;
       description: string;
     };
@@ -282,6 +293,9 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
           className="size-4 shrink-0"
           iconClassName="size-4"
         />
+      ) : null}
+      {props.item.type === "bot" ? (
+        <BotAvatar avatar={props.item.avatar} size={18} className="shrink-0" />
       ) : null}
       {pullRequestPresentation ? (
         <pullRequestPresentation.Icon

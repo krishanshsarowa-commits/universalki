@@ -46,6 +46,15 @@ try {
 // oxlint-disable-next-line t3code/no-global-process-runtime -- Electron exposes the client platform in its sandboxed preload process.
 const clientPlatform = process.platform;
 
+// Local environment enablement only changes across a full relaunch; cache to avoid repeated sendSync stalls.
+let cachedLocalEnvironmentEnabled: boolean | null = null;
+// On non-Windows hosts there are no dynamic WSL secondary backends, so cache steady-state ready bootstraps briefly.
+const LOCAL_BOOTSTRAPS_CACHE_TTL_MS = 10_000;
+let cachedLocalBootstraps: {
+  readonly value: ReturnType<DesktopBridge["getLocalEnvironmentBootstraps"]>;
+  readonly cachedAtMs: number;
+} | null = null;
+
 if (clientPlatform === "darwin") {
   // Native buttons ignore Chromium zoom; reserve native points even after reload.
   const syncWindowControlInset = () => {
@@ -150,18 +159,43 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     return Array.isArray(result) ? result.filter((tag) => typeof tag === "string") : [];
   },
   getLocalEnvironmentBootstraps: () => {
+    const now = performance.now();
+    if (
+      clientPlatform !== "win32" &&
+      cachedLocalBootstraps !== null &&
+      now - cachedLocalBootstraps.cachedAtMs < LOCAL_BOOTSTRAPS_CACHE_TTL_MS
+    ) {
+      return cachedLocalBootstraps.value;
+    }
     const result = ipcRenderer.sendSync(IpcChannels.GET_LOCAL_ENVIRONMENT_BOOTSTRAPS_CHANNEL);
     if (!Array.isArray(result)) {
+      cachedLocalBootstraps = null;
       return [];
     }
-    return result as ReturnType<DesktopBridge["getLocalEnvironmentBootstraps"]>;
+    const bootstraps = result as ReturnType<DesktopBridge["getLocalEnvironmentBootstraps"]>;
+    const allReady =
+      bootstraps.length > 0 &&
+      bootstraps.every(
+        (entry) => typeof entry.bootstrapToken === "string" && entry.bootstrapToken.length > 0,
+      );
+    cachedLocalBootstraps =
+      clientPlatform !== "win32" && allReady ? { value: bootstraps, cachedAtMs: now } : null;
+    return bootstraps;
   },
   getLocalEnvironmentBearerToken: () =>
     ipcRenderer.invoke(IpcChannels.GET_LOCAL_ENVIRONMENT_BEARER_TOKEN_CHANNEL),
-  getLocalEnvironmentEnabled: () =>
-    ipcRenderer.sendSync(IpcChannels.GET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL) !== false,
-  setLocalEnvironmentEnabled: (enabled) =>
-    ipcRenderer.invoke(IpcChannels.SET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL, enabled),
+  getLocalEnvironmentEnabled: () => {
+    if (cachedLocalEnvironmentEnabled === null) {
+      cachedLocalEnvironmentEnabled =
+        ipcRenderer.sendSync(IpcChannels.GET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL) !== false;
+    }
+    return cachedLocalEnvironmentEnabled;
+  },
+  setLocalEnvironmentEnabled: (enabled) => {
+    cachedLocalEnvironmentEnabled = null;
+    cachedLocalBootstraps = null;
+    return ipcRenderer.invoke(IpcChannels.SET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL, enabled);
+  },
   getHostEnvironmentId: () => ipcRenderer.invoke(IpcChannels.GET_HOST_ENVIRONMENT_ID_CHANNEL),
   getClientSettings: () => ipcRenderer.invoke(IpcChannels.GET_CLIENT_SETTINGS_CHANNEL),
   setClientSettings: (settings) =>
@@ -242,6 +276,10 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.invoke(IpcChannels.SET_WSL_BACKEND_ENABLED_CHANNEL, enabled),
   setWslDistro: (distro) => ipcRenderer.invoke(IpcChannels.SET_WSL_DISTRO_CHANNEL, distro),
   setWslOnly: (enabled) => ipcRenderer.invoke(IpcChannels.SET_WSL_ONLY_CHANNEL, enabled),
+  getBackgroundState: () => ipcRenderer.invoke(IpcChannels.GET_BACKGROUND_STATE_CHANNEL),
+  setKeepRunningInBackground: (enabled) =>
+    ipcRenderer.invoke(IpcChannels.SET_KEEP_RUNNING_IN_BACKGROUND_CHANNEL, enabled),
+  setStartAtLogin: (enabled) => ipcRenderer.invoke(IpcChannels.SET_START_AT_LOGIN_CHANNEL, enabled),
   pickFolder: (options) => ipcRenderer.invoke(IpcChannels.PICK_FOLDER_CHANNEL, options),
   toLocalBackendPath: (backendId, path) =>
     ipcRenderer.invoke(IpcChannels.TO_LOCAL_BACKEND_PATH_CHANNEL, { backendId, path }),

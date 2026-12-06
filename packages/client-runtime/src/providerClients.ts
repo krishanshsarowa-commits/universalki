@@ -4,6 +4,7 @@ import {
   CodexSettings,
   isProviderDriverKind,
   ProviderDriverKind,
+  UniversalApiSettings,
 } from "@t3tools/contracts";
 import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
 import { makeProviderClientRegistry, type ProviderIcon } from "@t3tools/provider-core/client";
@@ -15,6 +16,9 @@ import { kiroClient } from "@t3tools/provider-kiro/client";
 import { museClient } from "@t3tools/provider-muse/client";
 import { openCodeClient } from "@t3tools/provider-opencode/client";
 import { piClient } from "@t3tools/provider-pi/client";
+
+/** API-key connections belong to UniversalKi Chat; Build uses the signed-in agents. */
+export const UNIVERSAL_API_DRIVER_KIND = ProviderDriverKind.make("universalApi");
 
 // OpenRouter's Ink and Cloud glyphs from https://openrouter.ai/brand.
 export const openRouterIcon: ProviderIcon = {
@@ -57,6 +61,38 @@ export const providerClients = makeProviderClientRegistry([
   museClient,
   piClient,
   acpRegistryClient,
+  /* oxlint-disable t3code/no-untranslated-copy -- like the provider packages' own clients, these field labels show as written. */
+  {
+    driverKind: UNIVERSAL_API_DRIVER_KIND,
+    label: "API key",
+    settingsSchema: UniversalApiSettings,
+    hasDefaultInstance: false,
+    featured: false,
+    environmentFields: [
+      {
+        name: "UNIVERSALKI_API_KEY",
+        label: "API key",
+        description: "Stored as a secret and sent only to this service. Not needed for Ollama.",
+        placeholder: "Paste API key",
+        sensitive: true,
+      },
+      {
+        name: "UNIVERSALKI_BRAVE_SEARCH_KEY",
+        label: "Brave Search key",
+        description: "Optional. Web search works without it; a key makes it more reliable.",
+        placeholder: "Optional",
+        sensitive: true,
+      },
+      {
+        name: "UNIVERSALKI_TAVILY_SEARCH_KEY",
+        label: "Tavily key",
+        description: "Optional alternative to Brave Search.",
+        placeholder: "Optional",
+        sensitive: true,
+      },
+    ],
+  },
+  /* oxlint-enable t3code/no-untranslated-copy */
 ]);
 
 export function getProviderClient(driver: string | null | undefined) {

@@ -56,6 +56,14 @@ it("drops theme defaults from a client's settings patch", () => {
 });
 
 describe("storage cleanup settings", () => {
+  it("defaults new environments and missing settings to Supervised without overriding explicit choices", () => {
+    expect(DEFAULT_SERVER_SETTINGS.defaultRuntimeMode).toBe("approval-required");
+    expect(decodeServerSettings({}).defaultRuntimeMode).toBe("approval-required");
+    expect(decodeServerSettings({ defaultRuntimeMode: "full-access" }).defaultRuntimeMode).toBe(
+      "full-access",
+    );
+  });
+
   it("keeps cleanup disabled for existing installations", () => {
     expect(decodeServerSettings({}).worktreeCleanup).toBeNull();
     expect(decodeServerSettings({}).storageCleanup).toEqual({

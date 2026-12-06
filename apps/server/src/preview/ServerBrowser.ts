@@ -2,6 +2,8 @@
 // Screencasts ignore emulated device scale; real 2x keeps captures sharp.
 // --disable-gpu uses cheaper software compositing while preserving SwiftShader WebGL.
 import {
+  BROWSER_PROFILE_MAX_COUNT,
+  BROWSER_PROFILE_NAME_MAX_LENGTH,
   BrowserProfile,
   BrowserProfileId,
   BUILT_IN_BROWSER_PROFILES,
@@ -11,6 +13,7 @@ import {
   findBrowserProfile,
   INCOGNITO_BROWSER_PROFILE_ID,
   isBuiltInBrowserProfileId,
+  PreviewTabId,
   resolveBrowserProfiles,
   type PreviewReportProfilesInput,
   type PreviewReportStatusInput,
@@ -19,16 +22,24 @@ import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   type PreviewAutomationActionEvent,
   type PreviewAutomationClickInput,
-  type PreviewAutomationDialogInput,
   type PreviewAutomationConsoleEntry,
+  type PreviewAutomationConsoleLogsInput,
+  type PreviewAutomationDialogInput,
+  type PreviewAutomationDownloadsInput,
   type PreviewAutomationDragInput,
   type PreviewAutomationEvaluateInput,
+  type PreviewAutomationHistoryInput,
   type PreviewAutomationHoverInput,
   type PreviewAutomationLoadError,
   type PreviewAutomationNavigateInput,
   type PreviewAutomationNetworkEntry,
+  type PreviewAutomationNetworkLogsInput,
   type PreviewAutomationOpenInput,
   type PreviewAutomationPressInput,
+  type PreviewAutomationProfileCreateInput,
+  type PreviewAutomationProfileDeleteInput,
+  type PreviewAutomationProfileRenameInput,
+  type PreviewAutomationReloadInput,
   type PreviewAutomationRequest,
   type PreviewAutomationResizeInput,
   type PreviewAutomationScrollInput,
@@ -39,6 +50,9 @@ import {
   type PreviewAutomationTypeInput,
   type PreviewAutomationUploadInput,
   type PreviewAutomationWaitForInput,
+  type PreviewAutomationWorkflowResult,
+  type PreviewAutomationWorkflowStartResult,
+  type PreviewAutomationWorkflowStatusResult,
   PreviewClearProfileError,
   type PreviewEvent,
   type PreviewNavStatus,
@@ -50,6 +64,7 @@ import {
 } from "@t3tools/contracts";
 import { AgentScope, agentScopeLauncherScript } from "@t3tools/shared/AgentScope";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { appLinkUrl } from "@t3tools/shared/appLinks";
 import { normalizePreviewUrl } from "@t3tools/shared/preview";
@@ -97,11 +112,23 @@ import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
 import { presentAsChrome, ServerBrowserContexts } from "./ServerBrowserContexts.ts";
 import { BrowserControlInterrupted, SessionControl } from "./SessionControl.ts";
 import { installPdfDocumentNavigation, isPdfAssetUrl } from "./PdfDocumentNavigation.ts";
+import {
+  consoleLogEntries,
+  createNetworkLog,
+  downloadEntries,
+  networkLogEntries,
+} from "../universal/BrowserDiagnostics.ts";
+import { createWorkflowRecorder } from "../universal/BrowserWorkflowRecorder.ts";
 
 const SERVER_HOST_CLIENT_ID = SERVER_BROWSER_AUTOMATION_CLIENT_ID;
 // Each client's report is capped, but the saved catalog is their union, so it has no cap.
 const SavedProfilesJson = Schema.fromJsonString(
-  Schema.Struct({ profiles: Schema.Array(BrowserProfile), defaultProfileId: BrowserProfileId }),
+  Schema.Struct({
+    profiles: Schema.Array(BrowserProfile),
+    defaultProfileId: BrowserProfileId,
+    serverProfiles: Schema.optional(Schema.Array(BrowserProfile)),
+    deletedServerProfileIds: Schema.optional(Schema.Array(BrowserProfileId)),
+  }),
 );
 const decodeSavedProfiles = Schema.decodeUnknownEffect(SavedProfilesJson);
 const encodeSavedProfiles = Schema.encodeSync(SavedProfilesJson);
@@ -260,7 +287,7 @@ const CHOOSE_SELECT_OPTION_SCRIPT = `function (index) {
   select.dispatchEvent(new Event("change", { bubbles: true }));
 }`;
 const UNATTACHED_FILL_VIEWPORT = { width: 1280, height: 800 } as const;
-const NAVIGATION_TIMEOUT_MS = 15_000;
+const NAVIGATION_TIMEOUT_MS = 25_000;
 // Status reads run in the renderer; a busy page must not hold a status past the broker's grace.
 const STATUS_READ_MS = 250;
 const VIEWER_NAVIGATION_OPTIONS = { waitUntil: "commit", timeout: NAVIGATION_TIMEOUT_MS } as const;
@@ -404,6 +431,31 @@ export class ServerBrowser extends Context.Service<
     readonly clearProfile: (profileId: string) => Effect.Effect<void, PreviewClearProfileError>;
 
     readonly profileReporter: Effect.Effect<ProfileReporter, never, Scope.Scope>;
+
+    readonly startWorkflow: (input: {
+      readonly threadId: string;
+      readonly tabId: string;
+    }) => Effect.Effect<
+      PreviewAutomationWorkflowStartResult,
+      | ServerBrowserTabNotFoundError
+      | ServerBrowserLaunchError
+      | ServerBrowserPage.ServerBrowserOperationError
+    >;
+
+    readonly stopWorkflow: (input: {
+      readonly threadId: string;
+      readonly tabId: string;
+    }) => Effect.Effect<
+      PreviewAutomationWorkflowResult,
+      | ServerBrowserTabNotFoundError
+      | ServerBrowserLaunchError
+      | ServerBrowserPage.ServerBrowserOperationError
+    >;
+
+    readonly workflowStatus: (input: {
+      readonly threadId: string;
+      readonly tabId: string;
+    }) => Effect.Effect<PreviewAutomationWorkflowStatusResult>;
   }
 >()("t3/preview/ServerBrowser") {}
 
@@ -446,6 +498,7 @@ interface Recording {
 }
 
 interface ServerTab {
+  privateSignInOrigin?: string;
   readonly threadId: ThreadId;
   readonly tabId: string;
   readonly page: Page;
@@ -505,6 +558,7 @@ interface ServerTab {
   crashedUrl: string | undefined;
   closing: boolean;
   recording: Recording | null;
+  readonly workflow: ReturnType<typeof createWorkflowRecorder>;
   initialNavigation: Promise<void> | null;
   pendingInitialRequestUrl: string | null;
   navigationGeneration: number;
@@ -538,7 +592,19 @@ const READ_OPERATIONS: ReadonlySet<PreviewAutomationRequest["operation"]> = new 
   "status",
   "snapshot",
   "waitFor",
+  "downloads",
+  "consoleLogs",
+  "networkLogs",
 ]);
+
+const readOnlyRequest = (request: PreviewAutomationRequest) =>
+  READ_OPERATIONS.has(request.operation) &&
+  !(
+    typeof request.input === "object" &&
+    request.input !== null &&
+    "clear" in request.input &&
+    request.input.clear === true
+  );
 
 const AGENT_TAB_LIMIT = 8;
 const SERVER_TAB_LIMIT = 32;
@@ -684,7 +750,8 @@ const CLIPBOARD_SCRIPT = `(() => {
   };
 })();`;
 
-const make = Effect.gen(function* () {
+type BrowserSecrets = SecretRequests.SecretRequests["Service"];
+const make = Effect.fn("ServerBrowser.make")(function* (secretRequests?: BrowserSecrets) {
   const config = yield* ServerConfig.ServerConfig;
   const host = { platform: yield* HostProcess.Platform, arch: yield* HostProcess.Architecture };
   const manager = yield* PreviewManager.PreviewManager;
@@ -706,9 +773,14 @@ const make = Effect.gen(function* () {
   const launchersDir = NodePath.join(config.stateDir, "server-browser", "launchers");
 
   const tabs = new Map<string, ServerTab>();
+  const ephemeralTabKeys = new Set<string>();
   const pendingTabs = new Map<
     string,
-    { readonly agentId: string | null; promise?: Promise<ServerTab> }
+    {
+      readonly agentId: string | null;
+      readonly profileId?: string | undefined;
+      promise?: Promise<ServerTab>;
+    }
   >();
 
   const closedPendingTabs = new Set<string>();
@@ -1124,6 +1196,7 @@ const make = Effect.gen(function* () {
     const key = tabKey(tab.threadId, tab.tabId);
     if (tabs.get(key) !== tab) return;
     tabs.delete(key);
+    ephemeralTabKeys.delete(key);
     tab.closing = true;
     tab.viewerAttached?.resolve();
     clearAbortedNavigation(tab);
@@ -1159,7 +1232,9 @@ const make = Effect.gen(function* () {
   };
 
   const desktopRenders = (snapshot: PreviewSessionSnapshot) =>
-    desktopChannel.available && !snapshot.headless
+    desktopChannel.available &&
+    !snapshot.headless &&
+    !ephemeralTabKeys.has(tabKey(snapshot.threadId, snapshot.tabId))
       ? runPromise(
           Effect.gen(function* () {
             const key = { threadId: snapshot.threadId, tabId: snapshot.tabId };
@@ -1216,8 +1291,9 @@ const make = Effect.gen(function* () {
     opened: Array<() => Promise<void>>,
     crashedUrl: string | undefined,
   ): Promise<ServerTab> => {
-    const adopted = adoptedPages.get(tabKey(snapshot.threadId, snapshot.tabId));
-    adoptedPages.delete(tabKey(snapshot.threadId, snapshot.tabId));
+    const key = tabKey(snapshot.threadId, snapshot.tabId);
+    const adopted = adoptedPages.get(key);
+    adoptedPages.delete(key);
     const desktop =
       adopted === undefined && (await desktopRenders(snapshot))
         ? await connectDesktop(snapshot)
@@ -1237,13 +1313,14 @@ const make = Effect.gen(function* () {
       adopted === undefined &&
       desktop === null &&
       ((snapshot.automationOwner !== undefined && snapshot.profileId === undefined) ||
-        snapshot.profileId === INCOGNITO_BROWSER_PROFILE_ID);
+        snapshot.profileId === INCOGNITO_BROWSER_PROFILE_ID ||
+        ephemeralTabKeys.has(key));
     const context =
       adopted?.page.context() ??
       desktop?.page.context() ??
       (await contexts.contextFor(
         snapshot.profileId ?? "default",
-        isolatedContext ? tabKey(snapshot.threadId, snapshot.tabId) : undefined,
+        isolatedContext ? key : undefined,
       ));
     if (isolatedContext) opened.push(() => context.close());
     if (adopted?.page.isClosed()) throw new Error("The popup closed before it opened.");
@@ -1316,6 +1393,7 @@ const make = Effect.gen(function* () {
       crashedUrl,
       closing: false,
       recording: null,
+      workflow: createWorkflowRecorder(page, cdp),
       recordingStart: null,
       initialNavigation: null,
       pendingInitialRequestUrl: null,
@@ -1372,7 +1450,9 @@ const make = Effect.gen(function* () {
       frame(): unknown;
     }) => appLinkUrl(request.url()) === null && isMainFrameNavigation(request);
     const navigationGenerations = new WeakMap<object, number>();
+    const networkLog = createNetworkLog(tab.networkEntries);
     page.on("request", (request) => {
+      networkLog.recordRequest(request);
       if (appLinkUrl(request.url()) !== null && isMainFrameNavigation(request)) {
         // A redirect into an app link ends the navigation that led there.
         const redirectedFrom = request.redirectedFrom();
@@ -1419,6 +1499,7 @@ const make = Effect.gen(function* () {
           if (!current && tab.fileChooser?.chooser === open.chooser) closeFileChooser(tab);
         });
       }
+      if (frame === page.mainFrame()) tab.workflow.recordNavigation(frame);
       // Same-document navigations (SPA routes) fire no load event.
       if (frame === page.mainFrame() && !tab.loading) void reportLoaded(tab);
       if (!desktop) void recordFrameCopies(tab, frame);
@@ -1427,14 +1508,7 @@ const make = Effect.gen(function* () {
     if (adopted) for (const frame of page.frames()) void recordFrameCopies(tab, frame);
     page.on("requestfailed", (request) => {
       const errorText = request.failure()?.errorText ?? "";
-      pushBounded(tab.networkEntries, {
-        url: ServerBrowserPage.withoutDataPayload(request.url()),
-        method: request.method(),
-        status: null,
-        failed: true,
-        errorText,
-        timestamp: new Date().toISOString(),
-      });
+      networkLog.requestFailed(request, errorText);
       if (!isMainNavigation(request)) return;
       // Newer navigations own status; untracked initial popup requests yield to any tracked navigation.
       const generation = navigationGenerations.get(request) ?? 0;
@@ -1465,15 +1539,7 @@ const make = Effect.gen(function* () {
       tab.loadError = { url, code, description };
       report(tab, { _tag: "LoadFailed", url, title: "", code, description });
     });
-    page.on("response", (response) => {
-      pushBounded(tab.networkEntries, {
-        url: ServerBrowserPage.withoutDataPayload(response.url()),
-        method: response.request().method(),
-        status: response.status(),
-        failed: false,
-        timestamp: new Date().toISOString(),
-      });
-    });
+    page.on("response", networkLog.recordResponse);
     page.on("console", (message) => {
       pushBounded(tab.consoleEntries, {
         level: message.type(),
@@ -1494,7 +1560,6 @@ const make = Effect.gen(function* () {
     updateFileChooserInterception(tab);
     // Popups become tabs and keep `window.opener`, so sign-in popups can report back.
     page.on("popup", (popup) => void adoptPopup(tab, popup));
-    const key = tabKey(tab.threadId, tab.tabId);
     if (closedPendingTabs.delete(key)) {
       if (desktop) {
         tab.closing = true;
@@ -1967,7 +2032,7 @@ const make = Effect.gen(function* () {
     options: { readonly reclaimIdleSlot?: boolean } = {},
   ) {
     let key: string = NodeCrypto.randomUUID();
-    const reservation = { agentId: input.automationOwner ?? null };
+    const reservation = { agentId: input.automationOwner ?? null, profileId: input.profileId };
     return yield* Effect.acquireUseRelease(
       Effect.tryPromise({
         try: async () => {
@@ -2075,11 +2140,7 @@ const make = Effect.gen(function* () {
   );
   const reportsByClient = new Map<number, PreviewReportProfilesInput>();
   let nextClient = 0;
-  let reportedProfiles: {
-    readonly profiles: ReadonlyArray<BrowserProfile>;
-    readonly defaultProfileId: string;
-  } | null = yield* decodeSavedProfiles(savedProfiles).pipe(
-    Effect.map(resolveReportedProfiles),
+  const savedCatalog = yield* decodeSavedProfiles(savedProfiles).pipe(
     Effect.tapError((cause) =>
       savedProfiles === ""
         ? Effect.void
@@ -2090,9 +2151,41 @@ const make = Effect.gen(function* () {
     ),
     Effect.orElseSucceed(() => null),
   );
-  // Only reports change what is saved, so the order clients disconnect in at shutdown,
-  // even while a save waits for the lock, cannot shrink the saved catalog.
-  let catalogToSave = reportedProfiles;
+  let serverProfiles: Array<BrowserProfile> = (savedCatalog?.serverProfiles ?? []).filter(
+    (profile) => !isBuiltInBrowserProfileId(profile.id),
+  );
+  const deletedServerProfileIds = new Set<string>(
+    (savedCatalog?.deletedServerProfileIds ?? []).filter((id) => !isBuiltInBrowserProfileId(id)),
+  );
+  let clientCatalog: {
+    readonly profiles: ReadonlyArray<BrowserProfile>;
+    readonly defaultProfileId: string;
+  } | null = savedCatalog
+    ? resolveReportedProfiles({
+        profiles: savedCatalog.profiles,
+        defaultProfileId: savedCatalog.defaultProfileId,
+      })
+    : null;
+  const mergeReportedProfiles = () => {
+    const serverIds = new Set(serverProfiles.map((profile) => profile.id));
+    const clientProfiles = (clientCatalog?.profiles ?? []).filter(
+      (profile) =>
+        !isBuiltInBrowserProfileId(profile.id) &&
+        !serverIds.has(profile.id) &&
+        !deletedServerProfileIds.has(profile.id),
+    );
+    return resolveReportedProfiles({
+      profiles: [...serverProfiles, ...clientProfiles],
+      defaultProfileId: clientCatalog?.defaultProfileId ?? DEFAULT_BROWSER_PROFILE_ID,
+    });
+  };
+  let reportedProfiles: {
+    readonly profiles: ReadonlyArray<BrowserProfile>;
+    readonly defaultProfileId: string;
+  } | null = savedCatalog ? mergeReportedProfiles() : null;
+  // Only reports change the client catalog saved under `profiles`; server-owned entries are
+  // separate so disconnect ordering cannot shrink either part of the catalog.
+  let catalogToSave = clientCatalog;
   // Agent recordings encode here, so they need the client's Browser recording frame rate. The
   // last report outlives the client, which lets agents record while no client is connected.
   let recordingFrameRate = DEFAULT_BROWSER_RECORDING_FRAME_RATE;
@@ -2108,17 +2201,27 @@ const make = Effect.gen(function* () {
       latest = report;
     }
     if (latest === undefined) return;
-    reportedProfiles = resolveReportedProfiles({
+    clientCatalog = resolveReportedProfiles({
       profiles: [...byId.values()],
       defaultProfileId: latest.defaultProfileId,
     });
+    reportedProfiles = mergeReportedProfiles();
   };
 
   const saveReportedProfiles = Effect.fn("ServerBrowser.saveReportedProfiles")(function* () {
-    if (catalogToSave === null) return;
     const contents = encodeSavedProfiles({
-      profiles: catalogToSave.profiles.filter((profile) => !isBuiltInBrowserProfileId(profile.id)),
-      defaultProfileId: catalogToSave.defaultProfileId,
+      profiles: (catalogToSave?.profiles ?? []).filter(
+        (profile) => !isBuiltInBrowserProfileId(profile.id),
+      ),
+      defaultProfileId: catalogToSave?.defaultProfileId ?? DEFAULT_BROWSER_PROFILE_ID,
+      ...(serverProfiles.length > 0 ? { serverProfiles } : {}),
+      ...(deletedServerProfileIds.size > 0
+        ? {
+            deletedServerProfileIds: [...deletedServerProfileIds].map((id) =>
+              BrowserProfileId.make(id),
+            ),
+          }
+        : {}),
     });
     if (contents === savedProfiles) return;
     yield* writeFileStringAtomically({ filePath: savedProfilesPath, contents }).pipe(
@@ -2151,7 +2254,7 @@ const make = Effect.gen(function* () {
             reportsByClient.delete(client);
             reportsByClient.set(client, input);
             rebuildReportedProfiles();
-            catalogToSave = reportedProfiles;
+            catalogToSave = clientCatalog;
           }).pipe(
             Effect.andThen(saveReportedProfiles),
             // A disconnect, even while an earlier save holds the lock, must not drop this
@@ -2171,6 +2274,107 @@ const make = Effect.gen(function* () {
       })),
       ...(reportedProfiles ? { defaultProfileId: reportedProfiles.defaultProfileId } : {}),
     };
+  };
+
+  const profileError = (message: string) =>
+    new ServerBrowserPage.ServerBrowserOperationError({
+      tag: "PreviewAutomationExecutionError",
+      message,
+    });
+
+  const profileNameInput = (value: string) => {
+    const name = value.trim();
+    if (name.length === 0) throw profileError("Profile name cannot be empty.");
+    if (name.length > BROWSER_PROFILE_NAME_MAX_LENGTH)
+      throw profileError(
+        `Profile names are limited to ${BROWSER_PROFILE_NAME_MAX_LENGTH} characters.`,
+      );
+    return name;
+  };
+
+  const profileIdInput = (value: string) => {
+    const profileId = value.trim();
+    if (profileId.length === 0 || profileId.length > 64 || /\p{Cc}/u.test(profileId))
+      throw profileError("Profile id is invalid.");
+    return profileId;
+  };
+
+  const catalogProfile = (profileId: string) => {
+    const profiles = reportedProfiles?.profiles ?? BUILT_IN_BROWSER_PROFILES;
+    return findBrowserProfile(profiles, profileId);
+  };
+
+  const refreshServerProfiles = async () => {
+    reportedProfiles = mergeReportedProfiles();
+    await runPromise(saveReportedProfiles());
+  };
+
+  const createProfile = async (input: PreviewAutomationProfileCreateInput) => {
+    const name = profileNameInput(input.name);
+    const profiles = reportedProfiles?.profiles ?? BUILT_IN_BROWSER_PROFILES;
+    const customCount = profiles.filter((profile) => !isBuiltInBrowserProfileId(profile.id)).length;
+    if (customCount >= BROWSER_PROFILE_MAX_COUNT)
+      throw profileError(`At most ${BROWSER_PROFILE_MAX_COUNT} browser profiles can exist.`);
+    const profile: BrowserProfile = {
+      id: BrowserProfileId.make(`profile-${NodeCrypto.randomUUID()}`),
+      name,
+      kind: "persistent",
+    };
+    serverProfiles = [...serverProfiles, profile];
+    deletedServerProfileIds.delete(profile.id);
+    await refreshServerProfiles();
+    return { profile: { id: profile.id, name: profile.name }, ...profileStatus() };
+  };
+
+  const renameProfile = async (input: PreviewAutomationProfileRenameInput) => {
+    const profileId = profileIdInput(input.profileId);
+    if (isBuiltInBrowserProfileId(profileId))
+      throw profileError("The built-in browser profiles cannot be renamed.");
+    const existing = catalogProfile(profileId);
+    if (!existing) throw profileError(`No browser profile has id "${profileId}".`);
+    const renamed: BrowserProfile = {
+      id: existing.id,
+      name: profileNameInput(input.name),
+      kind: "persistent",
+    };
+    serverProfiles = [...serverProfiles.filter((profile) => profile.id !== profileId), renamed];
+    await refreshServerProfiles();
+    return { profile: { id: renamed.id, name: renamed.name }, ...profileStatus() };
+  };
+
+  const closeTabsInProfile = async (profileId: string) => {
+    const pending = [...pendingTabs.values()]
+      .filter((opening) => opening.profileId === profileId && opening.promise !== undefined)
+      .map((opening) => opening.promise!);
+    await Promise.allSettled(pending);
+    for (const tab of [...tabs.values()].filter((candidate) => candidate.profileId === profileId)) {
+      await runPromise(manager.close({ threadId: tab.threadId, tabId: tab.tabId }));
+      dropTab(tab, false);
+    }
+  };
+
+  const deleteProfile = async (input: PreviewAutomationProfileDeleteInput) => {
+    const profileId = profileIdInput(input.profileId);
+    if (isBuiltInBrowserProfileId(profileId))
+      throw profileError("The built-in browser profiles cannot be deleted.");
+    if (!catalogProfile(profileId)) throw profileError(`No browser profile has id "${profileId}".`);
+    await closeTabsInProfile(profileId);
+    await contexts.clearProfile(profileId);
+    serverProfiles = serverProfiles.filter((profile) => profile.id !== profileId);
+    deletedServerProfileIds.add(profileId);
+    const withoutDeletedDefault = (
+      catalog: {
+        readonly profiles: ReadonlyArray<BrowserProfile>;
+        readonly defaultProfileId: string;
+      } | null,
+    ) =>
+      catalog?.defaultProfileId === profileId
+        ? { ...catalog, defaultProfileId: DEFAULT_BROWSER_PROFILE_ID }
+        : catalog;
+    clientCatalog = withoutDeletedDefault(clientCatalog);
+    catalogToSave = withoutDeletedDefault(catalogToSave);
+    await refreshServerProfiles();
+    return { deletedProfileId: BrowserProfileId.make(profileId), ...profileStatus() };
   };
 
   const resolveOpenProfile = (requested: string | undefined): string | undefined => {
@@ -2242,6 +2446,17 @@ const make = Effect.gen(function* () {
         ...profileStatus(),
       };
     }
+    const privateStatus = (origin: string): PreviewAutomationStatus => ({
+      available: true,
+      visible: isVisible(tab),
+      tabId: tab.tabId,
+      url: origin,
+      title: "Finish signing in in the browser viewer",
+      loading: false,
+    });
+    if (tab.privateSignInOrigin !== undefined) {
+      return privateStatus(tab.privateSignInOrigin);
+    }
     const url = ServerBrowserPage.withoutDataPayload(tab.page.url());
     const loadError = loadErrorOf(tab);
     const statusUrl = loadError?.url ?? (url === "about:blank" ? null : url);
@@ -2257,6 +2472,7 @@ const make = Effect.gen(function* () {
             () => "",
           ).then((title) => title || null),
     ]);
+    if (tab.privateSignInOrigin !== undefined) return privateStatus(tab.privateSignInOrigin);
     return {
       available: true,
       visible: isVisible(tab),
@@ -2281,10 +2497,11 @@ const make = Effect.gen(function* () {
         .map((candidate) => ({
           tabId: candidate.tabId,
           url:
-            candidate.page.url() === "about:blank"
+            candidate.privateSignInOrigin ??
+            (candidate.page.url() === "about:blank"
               ? null
               : (loadErrorOf(candidate)?.url ??
-                ServerBrowserPage.withoutDataPayload(candidate.page.url())),
+                ServerBrowserPage.withoutDataPayload(candidate.page.url()))),
           ...(candidate.openerTabId === undefined ? {} : { openerTabId: candidate.openerTabId }),
           owner: tabOwner(candidate),
           ownedByCaller: candidate.control.agentId === agentSessionId,
@@ -2622,6 +2839,39 @@ const make = Effect.gen(function* () {
     );
   };
 
+  const navigateHistory = async (
+    tab: ServerTab,
+    operation: "back" | "forward" | "reload",
+    input: PreviewAutomationHistoryInput | PreviewAutomationReloadInput,
+    timeoutMs: number,
+  ) => {
+    await recordAction(tab, operation, async () => {
+      tab.pendingInitialRequestUrl = null;
+      const timeout = input.timeoutMs ?? timeoutMs;
+      const startedAt = performance.now();
+      const remaining = () => Math.max(1, timeout - (performance.now() - startedAt));
+      await leaveBusyPage(tab, tab.cdp, timeout / 2);
+      const options = { waitUntil: "commit", timeout: remaining() } as const;
+      let navigated = true;
+      if (operation === "back") navigated = (await tab.page.goBack(options)) !== null;
+      else if (operation === "forward") navigated = (await tab.page.goForward(options)) !== null;
+      else if ((input as PreviewAutomationReloadInput).hardReload === true)
+        await tab.cdp.send("Page.reload", { ignoreCache: true });
+      else await tab.page.reload(options);
+      const readiness = input.readiness ?? "load";
+      if (navigated && readiness !== "none") {
+        await tab.page
+          .waitForLoadState(readiness === "domContentLoaded" ? "domcontentloaded" : "load", {
+            timeout: remaining(),
+          })
+          .catch((cause: unknown) => {
+            if (!(cause instanceof Error && cause.name === "TimeoutError")) throw cause;
+          });
+      }
+    });
+    assertNavigationSucceeded(tab);
+  };
+
   const requireTab = async (request: PreviewAutomationRequest) => {
     if (!request.agentSessionId)
       throw new BrowserControlInterrupted({
@@ -2648,7 +2898,7 @@ const make = Effect.gen(function* () {
         message: "No server preview tab is open for this thread. Call preview_open first.",
       });
     }
-    if (!READ_OPERATIONS.has(request.operation) && !tab.control.agentMayAct(request.agentSessionId))
+    if (!readOnlyRequest(request) && !tab.control.agentMayAct(request.agentSessionId))
       throw new BrowserControlInterrupted({
         message:
           "This tab belongs to another agent session. You can read it, but open your own tab to act.",
@@ -2681,14 +2931,32 @@ const make = Effect.gen(function* () {
             : tabs.get(tabKey(request.threadId, request.tabId)),
           request.agentSessionId,
         );
+      case "profileCreate":
+        return createProfile(input as PreviewAutomationProfileCreateInput);
+      case "profileRename":
+        return renameProfile(input as PreviewAutomationProfileRenameInput);
+      case "profileDelete":
+        return deleteProfile(input as PreviewAutomationProfileDeleteInput);
       case "open": {
         if (!request.agentSessionId)
           throw new BrowserControlInterrupted({
             message: "The agent session is missing. Reconnect the provider.",
           });
         const open = input as PreviewAutomationOpenInput;
+        if (
+          open.ephemeral === true &&
+          (open.tabId !== undefined ||
+            request.tabIdExplicit === true ||
+            (open.profileId !== undefined && open.profileId !== INCOGNITO_BROWSER_PROFILE_ID))
+        ) {
+          throw new ServerBrowserPage.ServerBrowserOperationError({
+            tag: "PreviewAutomationExecutionError",
+            message:
+              "An ephemeral tab cannot target an existing tab or use a persistent browser profile.",
+          });
+        }
         const url = open.url === undefined ? undefined : normalizePreviewUrl(open.url);
-        const reuse = open.reuseExistingTab ?? true;
+        const reuse = (open.reuseExistingTab ?? true) && open.ephemeral !== true;
         if (
           reuse &&
           !request.tabIdExplicit &&
@@ -2731,8 +2999,18 @@ const make = Effect.gen(function* () {
           found && (request.tabIdExplicit || found.control.agentId === request.agentSessionId)
             ? found
             : undefined;
+        if (existing?.privateSignInOrigin !== undefined) {
+          throw new BrowserControlInterrupted({
+            message: "The owner is finishing a private sign-in. Open a new tab to continue.",
+            reason: "humanControl",
+          });
+        }
         const navigationTimeout = Math.min(request.timeoutMs, NAVIGATION_TIMEOUT_MS);
-        const profileId = existing ? undefined : resolveOpenProfile(open.profileId);
+        const profileId = existing
+          ? undefined
+          : open.ephemeral === true
+            ? INCOGNITO_BROWSER_PROFILE_ID
+            : resolveOpenProfile(open.profileId);
         if (!existing) closeIdleAgentTabs();
         const tab =
           existing ??
@@ -2745,6 +3023,13 @@ const make = Effect.gen(function* () {
                 runtime: "server",
                 reveal: false,
                 automationOwner: request.agentSessionId,
+                ...(open.ephemeral === true
+                  ? {
+                      beforePublish: (snapshot) => {
+                        ephemeralTabKeys.add(tabKey(snapshot.threadId, snapshot.tabId));
+                      },
+                    }
+                  : {}),
               },
               { reclaimIdleSlot: true },
             ),
@@ -2781,6 +3066,17 @@ const make = Effect.gen(function* () {
                   // Playwright rejects downloads too; their tab must survive to save the file.
                   if (cause instanceof Error && cause.message.includes("Download is starting")) {
                     throw cause;
+                  }
+                  // If the page already committed a real URL and only subresources were slow, keep the tab usable.
+                  const currentUrl = tab.page.url();
+                  if (
+                    cause instanceof Error &&
+                    cause.name === "TimeoutError" &&
+                    tab.loadError === undefined &&
+                    currentUrl !== "about:blank" &&
+                    !currentUrl.startsWith("chrome-error://")
+                  ) {
+                    return;
                   }
                   await runPromise(manager.close({ threadId: tab.threadId, tabId: tab.tabId }));
                   dropTab(tab, false);
@@ -2853,6 +3149,12 @@ const make = Effect.gen(function* () {
       }
     }
     const tab = await requireTab(request);
+    if (tab.privateSignInOrigin !== undefined) {
+      throw new BrowserControlInterrupted({
+        message: "The owner is finishing a private sign-in. Open a new tab to continue.",
+        reason: "humanControl",
+      });
+    }
     // Closing must unblock an action waiting on a dialog, without queueing behind it.
     if (request.operation === "close") {
       if (tab.control.agentId === null)
@@ -2882,7 +3184,7 @@ const make = Effect.gen(function* () {
     const agentSessionId = request.agentSessionId!;
 
     if (
-      READ_OPERATIONS.has(request.operation) &&
+      readOnlyRequest(request) &&
       tab.control.agentId !== agentSessionId &&
       !tab.control.agentCanActNow(agentSessionId)
     ) {
@@ -2905,7 +3207,7 @@ const make = Effect.gen(function* () {
             reason: "dialogPending",
           });
         const generation = tab.control.generation;
-        tab.agentOperating = !READ_OPERATIONS.has(request.operation);
+        tab.agentOperating = !readOnlyRequest(request);
         updateFileChooserInterception(tab);
         try {
           return await executeTabOperation(tab, request, deadlineMs);
@@ -2924,6 +3226,12 @@ const make = Effect.gen(function* () {
     request: PreviewAutomationRequest,
     deadlineMs: number,
   ) => {
+    if (tab.privateSignInOrigin !== undefined) {
+      throw new BrowserControlInterrupted({
+        message: "The owner is finishing a private sign-in. Open a new tab to continue.",
+        reason: "humanControl",
+      });
+    }
     const input = request.input;
     switch (request.operation) {
       case "navigate": {
@@ -2938,6 +3246,38 @@ const make = Effect.gen(function* () {
         );
         return statusWithTitle(tab, request.agentSessionId);
       }
+      case "back":
+      case "forward":
+      case "reload":
+        await navigateHistory(
+          tab,
+          request.operation,
+          input as PreviewAutomationReloadInput,
+          request.timeoutMs,
+        );
+        return statusWithTitle(tab, request.agentSessionId);
+      case "downloads": {
+        const downloadsInput = input as PreviewAutomationDownloadsInput;
+        const result = downloadEntries(tab.downloads, downloadsInput);
+        if (downloadsInput.clear === true) tab.downloads.length = 0;
+        return result;
+      }
+      case "consoleLogs": {
+        const logsInput = input as PreviewAutomationConsoleLogsInput;
+        const result = consoleLogEntries(tab.consoleEntries, logsInput);
+        if (logsInput.clear === true) tab.consoleEntries.length = 0;
+        return result;
+      }
+      case "networkLogs": {
+        const logsInput = input as PreviewAutomationNetworkLogsInput;
+        const result = networkLogEntries(tab.networkEntries, logsInput);
+        if (logsInput.clear === true) tab.networkEntries.length = 0;
+        return result;
+      }
+      case "workflowStart":
+        return tab.workflow.start(PreviewTabId.make(tab.tabId));
+      case "workflowStop":
+        return tab.workflow.stop();
       case "resize": {
         const setting = resolvePreviewViewport(input as PreviewAutomationResizeInput);
         const from = fixedViewportSize(tab.setting);
@@ -3064,6 +3404,46 @@ const make = Effect.gen(function* () {
           ...(input as PreviewAutomationTypeInput),
           timeoutMs: Math.max(1, Math.floor(deadlineMs - performance.now())),
         };
+        const { secretRef, locator } = typeInput;
+        if (secretRef !== undefined) {
+          if (!secretRequests || locator === undefined || tab.recording || tab.recordingStart) {
+            throw new ServerBrowserPage.ServerBrowserOperationError({
+              tag: "PreviewAutomationExecutionError",
+              message:
+                "Private sign-in needs an HTTPS password field and a tab without a recording.",
+            });
+          }
+          try {
+            await ServerBrowserPage.typeBrowserSecret(
+              tab.page,
+              locator,
+              async (origin) => {
+                const value = await runPromise(
+                  secretRequests.consumeForBrowser({
+                    ref: secretRef,
+                    threadId: tab.threadId,
+                    origin,
+                  }),
+                );
+                tab.privateSignInOrigin = origin;
+                return value;
+              },
+              Math.max(1, Math.floor(deadlineMs - performance.now())),
+            );
+          } catch (error) {
+            // Nothing reached the page, so the tab goes back to the agent. Any other failure may
+            // have left the password in the field, so the tab stays with the person.
+            if (ServerBrowserPage.isBrowserSecretNotFilled(error)) {
+              delete tab.privateSignInOrigin;
+            }
+            throw new ServerBrowserPage.ServerBrowserOperationError({
+              tag: "PreviewAutomationExecutionError",
+              message:
+                "The password could not be filled. Check the sign-in page and request a new password if needed.",
+            });
+          }
+          return undefined;
+        }
         return recordAction(tab, "type", () => ServerBrowserPage.type(tab.page, typeInput));
       }
       case "press":
@@ -3796,13 +4176,47 @@ const make = Effect.gen(function* () {
       catch: (cause) => new PreviewClearProfileError({ profileId, cause }),
     });
 
+  const startWorkflow: ServerBrowser["Service"]["startWorkflow"] = (input) =>
+    findTab(input.threadId, input.tabId).pipe(
+      Effect.flatMap((tab) =>
+        Effect.tryPromise({
+          try: () => tab.workflow.start(PreviewTabId.make(tab.tabId)),
+          catch: (cause) => ServerBrowserPage.toOperationError(cause),
+        }),
+      ),
+    );
+
+  const stopWorkflow: ServerBrowser["Service"]["stopWorkflow"] = (input) =>
+    findTab(input.threadId, input.tabId).pipe(
+      Effect.flatMap((tab) =>
+        Effect.tryPromise({
+          try: () => tab.workflow.stop(),
+          catch: (cause) => ServerBrowserPage.toOperationError(cause),
+        }),
+      ),
+    );
+
+  const workflowStatus: ServerBrowser["Service"]["workflowStatus"] = (input) =>
+    Effect.sync(() => {
+      const tab = tabs.get(tabKey(input.threadId, input.tabId));
+      return tab ? tab.workflow.status() : { recording: false, stepCount: 0 };
+    });
+
   return ServerBrowser.of({
     attachViewer,
     clearProfile,
     profileReporter,
     openDownload,
     answerFileChooser,
+    startWorkflow,
+    stopWorkflow,
+    workflowStatus,
   });
 });
 
-export const layer = Layer.effect(ServerBrowser, make);
+export const layer = Layer.effect(ServerBrowser, make());
+export const layerWithSecretRequests = Layer.unwrap(
+  Effect.map(SecretRequests.SecretRequests, (secrets) =>
+    Layer.effect(ServerBrowser, make(secrets)),
+  ),
+);

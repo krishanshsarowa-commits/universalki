@@ -3,6 +3,7 @@
 // A `file` request instead moves its value to an owner-only file for the agent's own shell.
 // A secret the user pasted in chat goes straight to such a file, with no card.
 import {
+  browserSecretOrigin,
   CommandId,
   SecretRef,
   SecretRequestError,
@@ -13,6 +14,8 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- AES-GCM sealing; Effect has no authenticated cipher.
+import * as NodeCrypto from "node:crypto";
 
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -39,10 +42,47 @@ const STORE_NAME_PATTERN = /^(secret-request-[0-9a-f]{32})\.bin$/;
 const FILE_NAME_PATTERN = /^[0-9a-f]{32}(\.partial)?$/;
 
 const StoredSecret = Schema.fromJsonString(
-  Schema.Struct({ projectId: Schema.String, value: Schema.String, savedAt: Schema.Number }),
+  Schema.Struct({
+    projectId: Schema.String,
+    /** The value, sealed with this server's in-memory key (see `sealer`). Never stored in plain. */
+    sealed: Schema.String,
+    savedAt: Schema.Number,
+    browser: Schema.optionalKey(Schema.Struct({ threadId: Schema.String, origin: Schema.String })),
+  }),
 );
 const encodeStored = Schema.encodeEffect(StoredSecret);
 const decodeStored = Schema.decodeUnknownOption(StoredSecret);
+
+/**
+ * Values on disk are readable by anything running as the owner, including a full-access agent's
+ * commands, so they are sealed with a key made at server start and held only in memory. An agent the
+ * server started can't read its memory (Yama ptrace scope), so a copied file is useless to it. After a
+ * restart old entries can't be opened: they read as unavailable, and the agent asks again.
+ */
+const makeSealer = () => {
+  const key = NodeCrypto.randomBytes(32);
+  return {
+    seal: (name: string, value: string): string => {
+      const iv = NodeCrypto.randomBytes(12);
+      const cipher = NodeCrypto.createCipheriv("aes-256-gcm", key, iv).setAAD(Buffer.from(name));
+      const body = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
+      return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64");
+    },
+    open: (name: string, sealed: string): string | undefined => {
+      try {
+        const bytes = Buffer.from(sealed, "base64");
+        const decipher = NodeCrypto.createDecipheriv("aes-256-gcm", key, bytes.subarray(0, 12))
+          .setAAD(Buffer.from(name))
+          .setAuthTag(bytes.subarray(12, 28));
+        return Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString(
+          "utf8",
+        );
+      } catch {
+        return undefined;
+      }
+    },
+  };
+};
 
 type SecretRequestItem = Extract<OrchestrationV2TurnItem, { readonly type: "secret_request" }>;
 /** `undefined` names the value of a request without fields. */
@@ -81,6 +121,11 @@ export class SecretRequests extends Context.Service<
       readonly ref: SecretRef;
       readonly projectId: ProjectId;
     }) => Effect.Effect<string, SecretRequestError>;
+    readonly consumeForBrowser: (input: {
+      readonly ref: SecretRef;
+      readonly threadId: ThreadId;
+      readonly origin: string;
+    }) => Effect.Effect<string, SecretRequestError>;
     /** Moves a saved `file` request's values to owner-only files, one per field. */
     readonly saveToFile: (input: {
       readonly threadId: ThreadId;
@@ -109,6 +154,7 @@ const make = Effect.gen(function* () {
   // Beside the store's own files so the same owner-only directory and cleanup rules apply.
   const filesDir = store.directory === undefined ? undefined : path.join(store.directory, "files");
 
+  const sealer = makeSealer();
   const mac = yield* Mac.Mac;
   // Keyed by the salt's hex text, as refs saved by earlier versions were.
   const refKey = yield* Mac.key(
@@ -188,26 +234,29 @@ const make = Effect.gen(function* () {
           : (answerValues(item, input.answer) ??
             (yield* new SecretRequestError({ reason: "fields_mismatch" })));
     if (values !== undefined) {
+      const origin = browserSecretOrigin(item.url);
+      if (item.delivery === "browser" && origin === null) {
+        return yield* new SecretRequestError({ reason: "invalid_browser_origin" });
+      }
       const savedAt = yield* Clock.currentTimeMillis;
       // Cleared when interrupted too, or a retry would keep these values beside its own.
       yield* Effect.forEach(values, ([field, value]) =>
         Effect.gen(function* () {
+          const name = storeName(yield* refFor(input.threadId, item.id, field));
           const encoded = yield* encodeStored({
             projectId: records.thread.projectId,
-            value,
+            sealed: sealer.seal(name, value),
             savedAt,
+            ...(item.delivery === "browser" && origin !== null
+              ? { browser: { threadId: input.threadId, origin } }
+              : {}),
           }).pipe(Effect.orDie);
-          yield* store
-            .create(
-              storeName(yield* refFor(input.threadId, item.id, field)),
-              new TextEncoder().encode(encoded),
-            )
-            .pipe(
-              Effect.catchIf(ServerSecretStore.isSecretAlreadyExistsError, () => Effect.void),
-              Effect.mapError(
-                (error) => new SecretRequestError({ reason: "store_failed", cause: error }),
-              ),
-            );
+          yield* store.create(name, new TextEncoder().encode(encoded)).pipe(
+            Effect.catchIf(ServerSecretStore.isSecretAlreadyExistsError, () => Effect.void),
+            Effect.mapError(
+              (error) => new SecretRequestError({ reason: "store_failed", cause: error }),
+            ),
+          );
         }),
       ).pipe(Effect.onError(() => removeAnswered(input.threadId, item)));
     }
@@ -270,7 +319,10 @@ const make = Effect.gen(function* () {
 
   // Serialize get/remove so concurrent consumers cannot read the same one-use ref.
   const consumeLock = yield* Semaphore.make(1);
-  const consume: SecretRequests["Service"]["consume"] = (input) =>
+  type SecretAccess =
+    | Parameters<SecretRequests["Service"]["consume"]>[0]
+    | Parameters<SecretRequests["Service"]["consumeForBrowser"]>[0];
+  const consume = (input: SecretAccess) =>
     consumeRef(input).pipe(
       consumeLock.withPermits(1),
       Effect.tap(() => Metrics.increment(Metrics.secretRefsConsumedTotal, { result: "used" })),
@@ -281,10 +333,7 @@ const make = Effect.gen(function* () {
     );
 
   /** A live ref's value, left in the store. */
-  const readRef = Effect.fn("SecretRequests.readRef")(function* (input: {
-    readonly ref: SecretRef;
-    readonly projectId: ProjectId;
-  }) {
+  const readRef = Effect.fn("SecretRequests.readRef")(function* (input: SecretAccess) {
     if (!REF_PATTERN.test(input.ref))
       return yield* new SecretRequestError({ reason: "invalid_ref" });
     const stored = yield* store
@@ -293,20 +342,31 @@ const make = Effect.gen(function* () {
     const decoded = Option.flatMap(stored, (bytes) =>
       decodeStored(new TextDecoder().decode(bytes)),
     );
-    if (Option.isNone(decoded) || decoded.value.projectId !== input.projectId) {
+    if (Option.isNone(decoded)) {
+      return yield* new SecretRequestError({ reason: "ref_unavailable" });
+    }
+    const browser = decoded.value.browser;
+    const allowed =
+      "origin" in input
+        ? browser?.threadId === input.threadId && browser.origin === input.origin
+        : browser === undefined && decoded.value.projectId === input.projectId;
+    if (!allowed) {
       return yield* new SecretRequestError({ reason: "ref_unavailable" });
     }
     if ((yield* Clock.currentTimeMillis) - decoded.value.savedAt > SECRET_REF_TTL_MS) {
       yield* removeLogged(storeName(input.ref));
       return yield* new SecretRequestError({ reason: "ref_expired" });
     }
-    return decoded.value.value;
+    // Sealed before this server started (or altered): it can't be opened, so the agent asks again.
+    const value = sealer.open(storeName(input.ref), decoded.value.sealed);
+    if (value === undefined) {
+      yield* removeLogged(storeName(input.ref));
+      return yield* new SecretRequestError({ reason: "ref_unavailable" });
+    }
+    return value;
   });
 
-  const consumeRef = Effect.fn("SecretRequests.consumeRef")(function* (input: {
-    readonly ref: SecretRef;
-    readonly projectId: ProjectId;
-  }) {
+  const consumeRef = Effect.fn("SecretRequests.consumeRef")(function* (input: SecretAccess) {
     const value = yield* readRef(input);
     // One use: the value moves into whatever consumed it. If it cannot be
     // deleted, it is not handed out, so a ref is never used twice.
@@ -444,7 +504,14 @@ const make = Effect.gen(function* () {
     Effect.forkScoped,
   );
 
-  return SecretRequests.of({ answer, savedRef, consume, saveToFile, savePasted });
+  return SecretRequests.of({
+    answer,
+    savedRef,
+    consume,
+    consumeForBrowser: consume,
+    saveToFile,
+    savePasted,
+  });
 });
 
 export const layer = Layer.effect(SecretRequests, make);

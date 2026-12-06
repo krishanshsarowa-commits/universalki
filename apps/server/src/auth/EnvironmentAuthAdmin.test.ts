@@ -2,6 +2,7 @@ import { AuthStandardClientScopes, type ManagedPolicyDocument } from "@t3tools/c
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, expect, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
@@ -178,6 +179,21 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         expect("token" in (listedBeforeRevoke[0] ?? {})).toBe(false);
         expect(revoked).toBe(true);
         expect(listedAfterRevoke).toHaveLength(0);
+      }).pipe(Effect.provide(layerEnvironmentAuth())),
+    );
+
+    it.effect("gives a pairing code the lifetime it asks for, and T3's 5 minutes otherwise", () =>
+      Effect.gen(function* () {
+        const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const now = yield* DateTime.now;
+        const secondsLeft = (expiresAt: DateTime.Utc) =>
+          (expiresAt.epochMilliseconds - now.epochMilliseconds) / 1000;
+
+        const phoneCode = yield* environmentAuth.issuePairingCredential({ ttlSeconds: 120 });
+        const defaultCode = yield* environmentAuth.issuePairingCredential();
+
+        expect(secondsLeft(phoneCode.expiresAt)).toBe(120);
+        expect(secondsLeft(defaultCode.expiresAt)).toBe(300);
       }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
   },

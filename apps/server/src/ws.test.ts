@@ -1,3 +1,17 @@
+import * as UniversalService from "./universal/UniversalService.ts";
+import * as UniversalStore from "./universal/UniversalStore.ts";
+import * as UniversalBotDesigner from "./universal/UniversalBotDesigner.ts";
+import * as UniversalBots from "./universal/UniversalBots.ts";
+import * as UniversalChannels from "./universal/UniversalChannels.ts";
+import * as UniversalApps from "./universal/UniversalApps.ts";
+import * as UniversalHandoffs from "./universal/UniversalHandoffs.ts";
+import * as UniversalInbox from "./universal/UniversalInbox.ts";
+import * as UniversalLocalUpdater from "./universal/UniversalLocalUpdater.ts";
+import * as UniversalMemoryArchive from "./universal/UniversalMemoryArchive.ts";
+import * as UniversalMemoryReview from "./universal/UniversalMemoryReview.ts";
+import * as UniversalSetup from "./universal/UniversalSetup.ts";
+import * as UniversalSkillDrafts from "./universal/UniversalSkillDrafts.ts";
+import * as UniversalConversations from "./universal/UniversalConversations.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { WebSocket } from "@effect/platform-node/NodeWS";
@@ -831,6 +845,20 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
 
 // Build the production RPC layer; unrelated capabilities fail if this test calls them.
 const layerUnusedConfigRpcServices = Layer.mergeAll(
+  Layer.mock(UniversalService.UniversalService)({}),
+  Layer.mock(UniversalStore.UniversalStore)({}),
+  Layer.mock(UniversalConversations.UniversalConversations)({}),
+  Layer.mock(UniversalBots.UniversalBots)({}),
+  Layer.mock(UniversalBotDesigner.UniversalBotDesigner)({}),
+  Layer.mock(UniversalChannels.UniversalChannels)({}),
+  Layer.mock(UniversalApps.UniversalApps)({}),
+  Layer.mock(UniversalHandoffs.UniversalHandoffs)({}),
+  Layer.mock(UniversalInbox.UniversalInbox)({}),
+  Layer.mock(UniversalLocalUpdater.UniversalLocalUpdater)({}),
+  Layer.mock(UniversalMemoryArchive.UniversalMemoryArchive)({}),
+  Layer.mock(UniversalMemoryReview.UniversalMemoryReview)({}),
+  Layer.mock(UniversalSetup.UniversalSetup)({}),
+  Layer.mock(UniversalSkillDrafts.UniversalSkillDrafts)({}),
   Layer.mock(DocumentText.DocumentText)({}),
   Layer.mock(ServerSecretStore.ServerSecretStore)({}),
   Layer.mock(SecretCheck.SecretCheck)({}),

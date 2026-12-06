@@ -16,6 +16,8 @@ import * as TestClock from "effect/testing/TestClock";
 import * as Electron from "electron";
 import { vi } from "vite-plus/test";
 
+const { shownNotifications } = vi.hoisted(() => ({ shownNotifications: [] as Array<string> }));
+
 vi.mock("electron", async (importOriginal) => ({
   ...(await importOriginal<typeof import("electron")>()),
   session: {
@@ -32,7 +34,15 @@ vi.mock("electron", async (importOriginal) => ({
       },
     ]),
   },
+  Notification: Object.assign(
+    vi.fn(function (this: { show: () => void }, options: { readonly title: string }) {
+      this.show = () => shownNotifications.push(options.title);
+    }),
+    { isSupported: vi.fn(() => true) },
+  ),
 }));
+
+import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as DesktopAssets from "../app/DesktopAssets.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
@@ -114,6 +124,7 @@ function makeFakeBrowserWindow() {
 
   const window = {
     close: vi.fn(),
+    hide: vi.fn(),
     focus: vi.fn(),
     getBounds: vi.fn(() => ({ x: 0, y: 0, width: 1100, height: 780 })),
     getNormalBounds: vi.fn(() => ({ x: 0, y: 0, width: 1100, height: 780 })),
@@ -146,6 +157,7 @@ function makeFakeBrowserWindow() {
     window: window as unknown as Electron.BrowserWindow,
     getBounds: window.getBounds,
     getNormalBounds: window.getNormalBounds,
+    hide: window.hide,
     isDestroyed: window.isDestroyed,
     isFullScreen: window.isFullScreen,
     isMaximized: window.isMaximized,
@@ -294,6 +306,11 @@ function layerTest(input: {
     setWslBackendEnabled: () => Effect.die("unexpected WSL backend toggle"),
     setWslDistro: () => Effect.die("unexpected WSL distro change"),
     setWslOnly: () => Effect.die("unexpected WSL-only toggle"),
+    setKeepRunningInBackground: () => Effect.die("unexpected background setting change"),
+    setBackgroundNoticeShown: Effect.sync(() => {
+      desktopSettings = { ...desktopSettings, backgroundNoticeShown: true };
+      return { settings: desktopSettings, changed: true };
+    }),
     setLocalEnvironmentEnabled: () => Effect.die("unexpected local environment toggle"),
     applyWslWindowsFallback: Effect.die("unexpected WSL Windows fallback"),
     applyWslWindowsFallbackInMemory: Effect.die("unexpected WSL Windows fallback"),
@@ -1531,6 +1548,189 @@ describe("DesktopWindow", () => {
     }),
   );
 
+  describe("closing the window on Linux", () => {
+    const pressClose = (fake: ReturnType<typeof makeFakeBrowserWindow>) => {
+      const event = { preventDefault: vi.fn() };
+      fake.windowListeners.get("close")?.(event);
+      return event;
+    };
+    const opened = (
+      fake: ReturnType<typeof makeFakeBrowserWindow>,
+      fields: Partial<Parameters<typeof layerTest>[0]> = {},
+    ) =>
+      Effect.gen(function* () {
+        return layerTest({
+          window: fake.window,
+          createCount: yield* Ref.make(0),
+          mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+          platform: "linux",
+          ...fields,
+        });
+      });
+
+    it.effect("hides it, and explains that once", () =>
+      Effect.gen(function* () {
+        shownNotifications.length = 0;
+        const fake = makeFakeBrowserWindow();
+        yield* Effect.gen(function* () {
+          yield* (yield* DesktopWindow.DesktopWindow).ensureMain;
+          const event = pressClose(fake);
+          assert.equal(event.preventDefault.mock.calls.length, 1);
+          assert.equal(fake.hide.mock.calls.length, 1);
+          yield* Effect.yieldNow;
+          pressClose(fake);
+          yield* Effect.yieldNow;
+          assert.equal(fake.hide.mock.calls.length, 2);
+          assert.lengthOf(shownNotifications, 1);
+          assert.include(shownNotifications[0], "is still running");
+        }).pipe(Effect.provide(yield* opened(fake)));
+      }),
+    );
+
+    it.effect("really closes when the setting is off", () =>
+      Effect.gen(function* () {
+        const fake = makeFakeBrowserWindow();
+        const layer = yield* opened(fake, {
+          desktopSettings: {
+            ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+            keepRunningInBackground: false,
+          },
+        });
+        yield* Effect.gen(function* () {
+          yield* (yield* DesktopWindow.DesktopWindow).ensureMain;
+          assert.equal(pressClose(fake).preventDefault.mock.calls.length, 0);
+          assert.equal(fake.hide.mock.calls.length, 0);
+        }).pipe(Effect.provide(layer));
+      }),
+    );
+
+    it.effect("really closes while quitting", () =>
+      Effect.gen(function* () {
+        const fake = makeFakeBrowserWindow();
+        yield* Effect.gen(function* () {
+          yield* (yield* DesktopWindow.DesktopWindow).ensureMain;
+          yield* Ref.set((yield* DesktopState.DesktopState).quitting, true);
+          assert.equal(pressClose(fake).preventDefault.mock.calls.length, 0);
+          assert.equal(fake.hide.mock.calls.length, 0);
+        }).pipe(Effect.provide(yield* opened(fake)));
+      }),
+    );
+
+    it.effect("leaves other systems alone", () =>
+      Effect.gen(function* () {
+        const fake = makeFakeBrowserWindow();
+        const layer = yield* opened(fake, { platform: "darwin" });
+        yield* Effect.gen(function* () {
+          yield* (yield* DesktopWindow.DesktopWindow).ensureMain;
+          assert.equal(pressClose(fake).preventDefault.mock.calls.length, 0);
+        }).pipe(Effect.provide(layer));
+      }),
+    );
+  });
+
+  describe("starting from a login item", () => {
+    it.effect("comes up if something else shows the window, such as a second launch", () =>
+      Effect.gen(function* () {
+        const fake = makeFakeBrowserWindow();
+        const reveals: Array<Electron.BrowserWindow> = [];
+        const layer = layerTest({
+          window: fake.window,
+          createCount: yield* Ref.make(0),
+          mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+          platform: "linux",
+          onReveal: (window) => reveals.push(window),
+        });
+        yield* Effect.gen(function* () {
+          yield* (yield* DesktopWindow.DesktopWindow).ensureMain;
+          fake.windowListeners.get("ready-to-show")?.();
+          yield* Effect.yieldNow;
+          assert.lengthOf(reveals, 0);
+          fake.windowListeners.get("show")?.();
+          yield* Effect.yieldNow;
+          assert.lengthOf(reveals, 1);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.provideService(HostProcess.Arguments, ["universalki", "--start-hidden"])),
+    );
+
+    const startedHidden = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(Effect.provideService(HostProcess.Arguments, ["universalki", "--start-hidden"]));
+
+    it.effect("shows no window until something asks for one", () =>
+      Effect.gen(function* () {
+        const fake = makeFakeBrowserWindow();
+        const reveals: Array<Electron.BrowserWindow> = [];
+        const created: Array<Electron.BrowserWindowConstructorOptions> = [];
+        const layer = layerTest({
+          window: fake.window,
+          createCount: yield* Ref.make(0),
+          mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+          platform: "linux",
+          createdWindowOptions: created,
+          onReveal: (window) => reveals.push(window),
+        });
+        yield* Effect.gen(function* () {
+          const windows = yield* DesktopWindow.DesktopWindow;
+          yield* windows.ensureMain;
+          fake.windowListeners.get("ready-to-show")?.();
+          yield* Effect.yieldNow;
+          assert.lengthOf(reveals, 0);
+          // A properly hidden page from the start, not one painting for nobody.
+          assert.equal(created[0]?.paintWhenInitiallyHidden, false);
+          assert.equal(created[0]?.webPreferences?.backgroundThrottling, true);
+          yield* windows.revealOrCreateMain;
+          yield* Effect.yieldNow;
+          assert.lengthOf(reveals, 1);
+        }).pipe(Effect.provide(layer));
+      }).pipe(startedHidden),
+    );
+
+    it.effect("waits for the page if asked before it's ready", () =>
+      Effect.gen(function* () {
+        const fake = makeFakeBrowserWindow();
+        const reveals: Array<Electron.BrowserWindow> = [];
+        const layer = layerTest({
+          window: fake.window,
+          createCount: yield* Ref.make(0),
+          mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+          platform: "linux",
+          onReveal: (window) => reveals.push(window),
+        });
+        yield* Effect.gen(function* () {
+          const windows = yield* DesktopWindow.DesktopWindow;
+          yield* windows.revealOrCreateMain;
+          assert.lengthOf(reveals, 0);
+          fake.windowListeners.get("ready-to-show")?.();
+          yield* Effect.yieldNow;
+          assert.lengthOf(reveals, 1);
+        }).pipe(Effect.provide(layer));
+      }).pipe(startedHidden),
+    );
+
+    it.effect("still opens normally without the flag", () =>
+      Effect.gen(function* () {
+        const fake = makeFakeBrowserWindow();
+        const reveals: Array<Electron.BrowserWindow> = [];
+        const created: Array<Electron.BrowserWindowConstructorOptions> = [];
+        const layer = layerTest({
+          window: fake.window,
+          createCount: yield* Ref.make(0),
+          mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+          platform: "linux",
+          createdWindowOptions: created,
+          onReveal: (window) => reveals.push(window),
+        });
+        yield* Effect.gen(function* () {
+          yield* (yield* DesktopWindow.DesktopWindow).ensureMain;
+          fake.windowListeners.get("ready-to-show")?.();
+          yield* Effect.yieldNow;
+          assert.lengthOf(reveals, 1);
+          assert.equal(created[0]?.paintWhenInitiallyHidden, true);
+          assert.equal(created[0]?.webPreferences?.backgroundThrottling, false);
+        }).pipe(Effect.provide(layer));
+      }),
+    );
+  });
+
   it.effect.each([
     {
       primaryPasteEnabled: false,
@@ -1595,9 +1795,9 @@ describe("DesktopWindow", () => {
           return yield* Effect.die("will-navigate listener was not registered");
         }
         for (const [url, expectedPrevented] of [
-          ["t3code-dev://app/threads?id=1#latest", false],
-          ["t3code-dev://other/", true],
-          ["t3code://app/", true],
+          ["universal-dev://app/threads?id=1#latest", false],
+          ["universal-dev://other/", true],
+          ["universal://app/", true],
         ] as const) {
           const preventDefault = vi.fn();
           willNavigate({ preventDefault }, url);

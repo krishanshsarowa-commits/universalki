@@ -41,6 +41,10 @@ export interface DesktopSettings {
   readonly wslDistro: string | null;
   // Requires restart because the pool chooses its primary spec at layer initialization.
   readonly wslOnly: boolean;
+  /** Closing the window leaves the app running, so bots and automations carry on. */
+  readonly keepRunningInBackground: boolean;
+  /** The explanation shown the first time closing the window doesn't quit. */
+  readonly backgroundNoticeShown: boolean;
 }
 
 export interface DesktopSettingsChange {
@@ -81,6 +85,8 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   wslBackendEnabled: false,
   wslDistro: null,
   wslOnly: false,
+  keepRunningInBackground: true,
+  backgroundNoticeShown: false,
 };
 
 const DesktopWindowBoundsDocument = Schema.Struct({
@@ -109,6 +115,8 @@ const DesktopSettingsDocument = Schema.Struct({
   wslMode: optionalReadableKey(Schema.Literals(["local", "wsl"])),
   wslDistro: optionalReadableKey(Schema.NullOr(Schema.String)),
   wslOnly: optionalReadableKey(Schema.Boolean),
+  keepRunningInBackground: optionalReadableKey(Schema.Boolean),
+  backgroundNoticeShown: optionalReadableKey(Schema.Boolean),
 });
 
 type DesktopSettingsDocument = typeof DesktopSettingsDocument.Type;
@@ -179,6 +187,13 @@ export class DesktopAppSettings extends Context.Service<
     readonly setWslOnly: (
       enabled: boolean,
     ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
+    readonly setKeepRunningInBackground: (
+      enabled: boolean,
+    ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
+    readonly setBackgroundNoticeShown: Effect.Effect<
+      DesktopSettingsChange,
+      DesktopSettingsWriteError
+    >;
     readonly applyWslWindowsFallback: Effect.Effect<
       DesktopSettingsChange,
       DesktopSettingsWriteError
@@ -240,6 +255,8 @@ function normalizeDesktopSettingsDocument(
     wslBackendEnabled,
     wslDistro: normalizeWslDistro(parsed.wslDistro),
     wslOnly: parsed.wslOnly === true,
+    keepRunningInBackground: parsed.keepRunningInBackground !== false,
+    backgroundNoticeShown: parsed.backgroundNoticeShown === true,
   };
 }
 
@@ -285,6 +302,12 @@ function toDesktopSettingsDocument(
   }
   if (settings.wslOnly !== defaults.wslOnly) {
     document.wslOnly = settings.wslOnly;
+  }
+  if (settings.keepRunningInBackground !== defaults.keepRunningInBackground) {
+    document.keepRunningInBackground = settings.keepRunningInBackground;
+  }
+  if (settings.backgroundNoticeShown !== defaults.backgroundNoticeShown) {
+    document.backgroundNoticeShown = settings.backgroundNoticeShown;
   }
 
   return document;
@@ -374,6 +397,16 @@ function setWslOnly(settings: DesktopSettings, enabled: boolean): DesktopSetting
         ...settings,
         wslOnly: enabled,
       };
+}
+
+function setKeepRunningInBackground(settings: DesktopSettings, enabled: boolean): DesktopSettings {
+  return settings.keepRunningInBackground === enabled
+    ? settings
+    : { ...settings, keepRunningInBackground: enabled };
+}
+
+function setBackgroundNoticeShown(settings: DesktopSettings): DesktopSettings {
+  return settings.backgroundNoticeShown ? settings : { ...settings, backgroundNoticeShown: true };
 }
 
 function setLocalEnvironmentEnabled(settings: DesktopSettings, enabled: boolean): DesktopSettings {
@@ -592,6 +625,15 @@ export const make = Effect.gen(function* () {
 
       return yield* persist((settings) => setWslOnly(settings, enabled));
     }),
+    setKeepRunningInBackground: Effect.fn("desktop.settings.setKeepRunningInBackground")(
+      function* (enabled) {
+        yield* Effect.annotateCurrentSpan({ enabled });
+        return yield* persist((settings) => setKeepRunningInBackground(settings, enabled));
+      },
+    ),
+    setBackgroundNoticeShown: persist(setBackgroundNoticeShown).pipe(
+      Effect.withSpan("desktop.settings.setBackgroundNoticeShown"),
+    ),
     setLocalEnvironmentEnabled: Effect.fn("desktop.settings.setLocalEnvironmentEnabled")(
       function* (enabled) {
         yield* Effect.annotateCurrentSpan({ enabled });
@@ -657,6 +699,12 @@ export const layerTest = (initialSettings: DesktopSettings = DEFAULT_DESKTOP_SET
         setWslOnly: Effect.fn("DesktopAppSettings.setWslOnly")(function (enabled) {
           return update((settings) => setWslOnly(settings, enabled));
         }),
+        setKeepRunningInBackground: Effect.fn("DesktopAppSettings.setKeepRunningInBackground")(
+          function (enabled) {
+            return update((settings) => setKeepRunningInBackground(settings, enabled));
+          },
+        ),
+        setBackgroundNoticeShown: update(setBackgroundNoticeShown),
         setLocalEnvironmentEnabled: Effect.fn("DesktopAppSettings.setLocalEnvironmentEnabled")(
           function (enabled) {
             return update((settings) => setLocalEnvironmentEnabled(settings, enabled));

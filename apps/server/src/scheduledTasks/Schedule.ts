@@ -71,12 +71,15 @@ export function isSameSchedule(a: ScheduledTaskSchedule, b: ScheduledTaskSchedul
 }
 
 const MISSED_FIXED_TIME_GRACE_MS = 10 * MINUTE_MS;
+/** A bot's daily job is usually still worth doing when the computer wakes up later that day. */
+export const BOT_MISSED_FIXED_TIME_GRACE_MS = 12 * 60 * MINUTE_MS;
 
 export function isMissedFixedTimeRun(
   schedule: ScheduledTaskSchedule,
   dueAt: DateTime.DateTime,
   now: DateTime.DateTime,
+  graceMs: number = MISSED_FIXED_TIME_GRACE_MS,
 ): boolean {
   if (schedule.type !== "fixed_time") return false;
-  return DateTime.toEpochMillis(now) - DateTime.toEpochMillis(dueAt) > MISSED_FIXED_TIME_GRACE_MS;
+  return DateTime.toEpochMillis(now) - DateTime.toEpochMillis(dueAt) > graceMs;
 }

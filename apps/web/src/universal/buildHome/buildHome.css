@@ -1,0 +1,157 @@
+/* The serif for Build home's heading in Orange Galaxy. Theme CSS may not load files, so the face is
+   declared here and loads only when the heading uses it. Noto Serif Display, SIL OFL 1.1. */
+@font-face {
+  font-family: "UKI Display";
+  src: url("/themes/noto-serif-display-bold.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+}
+
+/* Build home's usage panel, shown only in Orange Galaxy: warm and nearly solid beside the message box.
+   No blur: a blinking cursor nearby would redraw it every half second. */
+[data-uki-part="panel"] {
+  border: 1px solid #ffb4782b;
+  border-radius: 18px;
+  background: #0e0805ee;
+  box-shadow:
+    inset 0 1px 0 #ffffff0f,
+    0 30px 80px -40px #000;
+  padding: 4px 20px;
+  color: #f7efe6;
+}
+[data-uki-part="section"] {
+  padding: 12px 0;
+}
+[data-uki-part="section"] + [data-uki-part="section"] {
+  border-top: 1px solid #ffb4781f;
+}
+[data-uki-part="head"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: #e2d2c1;
+}
+[data-uki-part="head"][data-uki-room] {
+  padding-right: 32px;
+}
+[data-uki-part="title"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 600;
+  color: #fbf3ea;
+}
+[data-uki-part="title"] svg {
+  width: 17px;
+  height: 17px;
+}
+[data-uki-part="big"] {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+}
+[data-uki-part="value"] {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #fff6ec;
+}
+[data-uki-part="unit"] {
+  margin-left: 6px;
+  font-size: 15px;
+  color: #e2d2c1;
+}
+[data-uki-part="aside"] {
+  font-size: 13px;
+  white-space: nowrap;
+  color: #eadbcb;
+}
+[data-uki-part="aside"][data-uki-warn] {
+  font-weight: 500;
+  color: #ffc14d;
+}
+[data-uki-part="chart"] {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: 6px;
+}
+[data-uki-part="chart"] text {
+  fill: #d6c4b2;
+  font-size: 11px;
+}
+[data-uki-part="chart"] [data-uki-part="now"] {
+  fill: #f7efe6;
+  opacity: 0.75;
+}
+[data-uki-part="chart"] [data-uki-part="now-label"] {
+  fill: #eadbcb;
+  font-size: 10px;
+  letter-spacing: 0.05em;
+}
+[data-uki-part="chart"] [data-uki-today] {
+  stroke: #fff1dc;
+  stroke-width: 1.5;
+}
+[data-uki-part="axis"] {
+  display: flex;
+  justify-content: space-around;
+  margin-top: 4px;
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #d6c4b2;
+}
+[data-uki-part="axis"][data-uki-ends] {
+  justify-content: space-between;
+}
+[data-uki-part="legend"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: #e2d2c1;
+}
+[data-uki-part="swatch"] {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  margin-right: 6px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+[data-uki-part="note"] {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #e2d2c1;
+}
+[data-uki-part="hide"] {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid #ffb4781f;
+  border-radius: 7px;
+  background: #ffffff0a;
+  color: #d6c4b2;
+  opacity: 0.6;
+}
+[data-uki-part="hide"]:hover,
+[data-uki-part="hide"]:focus-visible {
+  opacity: 1;
+}
+[data-uki-part="hide"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}

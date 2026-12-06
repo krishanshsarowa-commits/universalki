@@ -3,7 +3,9 @@ import {
   selectedNavigationTab,
   visibleNavigationTabs,
 } from "./navigation-tab-order";
+import { useAtomValue } from "@effect/atom-react";
 import { requireNativeView } from "expo";
+import { Atom } from "effect/reactivity";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { CommonActions, useNavigation } from "@react-navigation/native";
 import {
@@ -32,6 +34,8 @@ import { useAndroidWorkspaceRoot } from "./AndroidWorkspaceTabsProvider";
 import { useNavigationTabOrder, useHiddenNavigationTabs } from "./navigation-tabs";
 import { useWorkspaceTabs } from "./WorkspaceTabsContext";
 import { FLOATING_TABS, floatingTabsMetrics } from "./floating-workspace-tabs";
+import { isUniversalKiBuild } from "../../../universal/universalBuild";
+import { waitingCountAtom } from "../../../universal/waiting/waitingState";
 
 // Matches RAIL_WIDTH in the native rail.
 export const ANDROID_WORKSPACE_RAIL_WIDTH = 72;
@@ -56,6 +60,8 @@ interface NativeNavigationProps extends ViewProps {
   readonly unselectedColor: number;
   readonly actionColor: number;
   readonly actionContentColor: number;
+  /** UniversalKi: how many things wait behind a tab, drawn as a count on its icon. */
+  readonly badges: Readonly<Record<string, number>>;
   readonly onTabSelected: (
     event: NativeSyntheticEvent<{ readonly tab: AndroidWorkspaceNavigationTab }>,
   ) => void;
@@ -70,6 +76,10 @@ const TAB_TITLES = {
 };
 
 const NativeNavigation = requireNativeView<NativeNavigationProps>("T3WorkspaceNavigation");
+
+// T3's own variants have no Waiting tab, so they never ask a PC what's waiting.
+const NO_WAITING_ATOM = Atom.make(0);
+const badgeCountAtom = isUniversalKiBuild ? waitingCountAtom : NO_WAITING_ATOM;
 
 function nativeColor(value: string) {
   const color = processColor(value);
@@ -98,6 +108,7 @@ export function AndroidWorkspaceNavigation(props: {
   const connectionState = useWorkspaceConnectionState();
   const keyboardVisible = useSoftKeyboardShowing();
   const { layout } = useAdaptiveWorkspaceLayout();
+  const waitingCount = useAtomValue(badgeCountAtom);
   const { themeAppearance, themeVariables: colors } = useAppearancePreferences();
   const { scale, fabSize } = useAndroidControlSizing();
   const window = useWindowDimensions();
@@ -152,6 +163,7 @@ export function AndroidWorkspaceNavigation(props: {
         unselectedColor={nativeColor(unselectedColor)}
         actionColor={nativeColor(colors["--color-primary"])}
         actionContentColor={nativeColor(colors["--color-primary-foreground"])}
+        badges={{ waiting: waitingCount }}
         onTabSelected={(event) => {
           Keyboard.dismiss();
           const tab = event.nativeEvent.tab;

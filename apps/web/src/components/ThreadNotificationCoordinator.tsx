@@ -5,14 +5,21 @@ import {
   type PendingSubagentRequest,
   presentThreadShell,
 } from "@t3tools/client-runtime/state/models";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import type { AnyRouter } from "@tanstack/react-router";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentId, OrchestrationV2ThreadShell, ThreadId } from "@t3tools/contracts";
 import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import type { ClientSettings } from "@t3tools/contracts/settings";
+import {
+  botIdOfProject,
+  channelIdOfThread,
+  isBotProjectId,
+  isBotThreadId,
+} from "@t3tools/shared/universal/chatWorkspace";
 import * as Option from "effect/Option";
-import type { AtomRegistry } from "effect/reactivity";
+import { AsyncResult, type AtomRegistry } from "effect/reactivity";
 import {
   CircleAlertIcon,
   CircleCheckIcon,
@@ -33,6 +40,18 @@ import {
   threadNotificationTag,
   unlockNotificationAudio,
 } from "../threadNotifications";
+import {
+  botNotificationBody,
+  botNotificationTitle,
+  channelBotNotificationTitle,
+  isQuietBotReply,
+  type BotNotificationReason,
+} from "../universal/bots/botNotifications";
+import {
+  universalBotPreviewsOnce,
+  universalChannelsLive,
+  universalListOnce,
+} from "../universal/state";
 import { resolveBackgroundThreadRequest } from "./backgroundThreadAnnouncement";
 import { resolveSidebarThreadStatus, type SidebarThreadStatus } from "./Sidebar.logic";
 import {
@@ -130,6 +149,95 @@ export function startThreadNotifications(
     setNotificationBadge(0);
   };
 
+  /** Who this came from and what it said. Read when needed, since bots rarely need telling apart. */
+  const readBotContext = async (environmentId: EnvironmentId, state: NotificationState) => {
+    const options = { reportFailure: false, reportDefect: false };
+    const botId = botIdOfProject(state.thread.projectId);
+    const [bots, previews] = await Promise.all([
+      runAtomCommand(
+        registry,
+        universalListOnce,
+        { environmentId, input: { kind: "bot", limit: 200 } },
+        { label: "universal:bots-for-notification", ...options },
+      ),
+      runAtomCommand(
+        registry,
+        universalBotPreviewsOnce,
+        { environmentId, input: {} },
+        { label: "universal:previews-for-notification", ...options },
+      ),
+    ]);
+    const bot = bots._tag === "Success" ? bots.value.find((record) => record.id === botId) : null;
+    const preview =
+      previews._tag === "Success"
+        ? previews.value.find((candidate) => candidate.threadId === state.thread.id)
+        : undefined;
+    return {
+      name: bot?.title,
+      quietBot: bot?.data["notificationsEnabled"] === false,
+      // Not the person's own last message, if the bot's reply isn't readable yet.
+      reply: preview?.role === "assistant" ? preview.text : undefined,
+    };
+  };
+
+  const presentBot = async (
+    environmentId: EnvironmentId,
+    state: NotificationState,
+    kind: ThreadNotificationKind,
+  ) => {
+    if (getClientSettings().botNotificationMode === "off") return;
+    const context = await readBotContext(environmentId, state);
+    if (context.quietBot) return;
+    if (kind === "completion" && isQuietBotReply(context.reply)) return;
+    const { status, thread } = state;
+    const reason: BotNotificationReason =
+      kind === "completion"
+        ? "completion"
+        : status === "approval" || status === "limited" || status === "failed"
+          ? status
+          : "input";
+    show(environmentId, state, kind, {
+      mode: () => getClientSettings().botNotificationMode,
+      title: botNotificationTitle(context.name, reason),
+      body: botNotificationBody(context.reply, thread.title),
+    });
+  };
+
+  /**
+   * A bot in a channel only says something here when it needs the person. The channel itself says
+   * when it has news, once, rather than each bot saying it has finished.
+   */
+  const presentChannelBot = async (
+    environmentId: EnvironmentId,
+    state: NotificationState,
+    channelId: string,
+  ) => {
+    if (getClientSettings().botNotificationMode === "off") return;
+    const { status, thread } = state;
+    if (status !== "approval" && status !== "input" && status !== "request") return;
+    const bot = await runAtomCommand(
+      registry,
+      universalListOnce,
+      {
+        environmentId,
+        input: { kind: "bot", id: botIdOfProject(thread.projectId) ?? "", limit: 1 },
+      },
+      { label: "universal:bot-for-notification", reportFailure: false, reportDefect: false },
+    );
+    const channel = AsyncResult.getOrElse(
+      registry.get(universalChannelsLive({ environmentId, input: {} })),
+      () => null,
+    )?.channels.find((candidate) => candidate.id === channelId);
+    if (channel?.notificationsEnabled === false) return;
+    const botName = bot._tag === "Success" ? bot.value[0]?.title : undefined;
+    show(environmentId, state, "input", {
+      mode: () => getClientSettings().botNotificationMode,
+      title: channelBotNotificationTitle(botName, channel?.name, status),
+      body: channel?.name ?? thread.title,
+      channelId,
+    });
+  };
+
   const present = (
     environmentId: EnvironmentId,
     state: NotificationState,
@@ -142,37 +250,80 @@ export function startThreadNotifications(
         .has(threadKey({ environmentId, threadId: thread.id }))
     )
       return;
-    const { notificationMode: mode, inAppNotificationsEnabled } = getClientSettings();
-    const active = activeThread();
-    const title =
-      kind === "completion"
-        ? m(msg("Thread completed"))
-        : status === "approval"
-          ? m(msg("Approval needed"))
-          : status === "limited"
-            ? m(msg("Usage limit reached"))
-            : status === "failed"
-              ? m(msg("Thread failed"))
-              : status === "request"
-                ? m(msg("Guest request"))
-                : m(msg("Input needed"));
+    const channelId = channelIdOfThread(thread.id);
+    if (channelId !== undefined) {
+      void presentChannelBot(environmentId, state, channelId).catch(() => undefined);
+      return;
+    }
+    if (isBotThreadId(thread.id) || isBotProjectId(thread.projectId)) {
+      void presentBot(environmentId, state, kind).catch(() => undefined);
+      return;
+    }
+    show(environmentId, state, kind, {
+      mode: () => getClientSettings().notificationMode,
+      title:
+        kind === "completion"
+          ? m(msg("Thread completed"))
+          : status === "approval"
+            ? m(msg("Approval needed"))
+            : status === "limited"
+              ? m(msg("Usage limit reached"))
+              : status === "failed"
+                ? m(msg("Thread failed"))
+                : status === "request"
+                  ? m(msg("Guest request"))
+                  : m(msg("Input needed")),
+      body: thread.title,
+    });
+  };
+
+  const show = (
+    environmentId: EnvironmentId,
+    state: NotificationState,
+    kind: ThreadNotificationKind,
+    presentation: {
+      readonly mode: () => ClientSettings["notificationMode"];
+      readonly title: string;
+      readonly body: string;
+      /** For a bot in a channel, where the channel is what opens rather than its working thread. */
+      readonly channelId?: string;
+    },
+  ) => {
+    const { thread, status } = state;
+    const { title, body, channelId } = presentation;
+    const mode = presentation.mode();
+    const { inAppNotificationsEnabled } = getClientSettings();
+    const active = (router.state.matches.at(-1)?.params ?? {}) as {
+      environmentId?: string;
+      threadId?: string;
+      channelId?: string;
+    };
+    const alreadyOpen =
+      channelId !== undefined
+        ? active.channelId === channelId
+        : active.environmentId === environmentId && active.threadId === thread.id;
+    const open = () =>
+      channelId !== undefined
+        ? void router.navigate({ to: "/bots/channels/$channelId", params: { channelId } })
+        : void router.navigate({
+            to: "/$environmentId/$threadId",
+            params: { environmentId, threadId: thread.id },
+          });
     if (hasNotificationSound(mode)) {
-      void playNotificationSound(kind, () =>
-        hasNotificationSound(getClientSettings().notificationMode),
-      );
+      void playNotificationSound(kind, () => hasNotificationSound(presentation.mode()));
     }
     if (
       inAppNotificationsEnabled &&
       document.visibilityState === "visible" &&
       document.hasFocus() &&
-      (active.environmentId !== environmentId || active.threadId !== thread.id)
+      !alreadyOpen
     ) {
       const toastKey = threadKey({ environmentId, threadId: thread.id });
       const toastId: ToastId = toastManager.add({
         onRemove: (): void => forgetToast(toastKey, toastId),
         type: kind === "completion" ? "success" : status === "failed" ? "error" : "warning",
         title,
-        description: thread.title,
+        description: body,
         data: {
           hideCopyButton: true,
           leadingIcon:
@@ -189,13 +340,10 @@ export function startThreadNotifications(
             ),
         },
         actionProps: {
-          children: m(msg("Open thread")),
+          children: channelId === undefined ? m(msg("Open thread")) : m(msg("Open channel")),
           onClick: () => {
             toastManager.close(toastId);
-            void router.navigate({
-              to: "/$environmentId/$threadId",
-              params: { environmentId, threadId: thread.id },
-            });
+            open();
           },
         },
       });
@@ -211,7 +359,7 @@ export function startThreadNotifications(
       return;
     try {
       const notification = new Notification(title, {
-        body: thread.title,
+        body,
         tag: threadNotificationTag(environmentId, thread.id),
         silent: true,
         // Windows drops clicks after a toast moves into Notification Center.
@@ -222,10 +370,7 @@ export function startThreadNotifications(
         notification.close();
         window.focus();
         void window.desktopBridge?.revealWindow().catch(() => undefined);
-        void router.navigate({
-          to: "/$environmentId/$threadId",
-          params: { environmentId, threadId: thread.id },
-        });
+        open();
       });
     } catch {
       // Some browsers expose Notification but reject desktop presentation.
@@ -361,8 +506,10 @@ export function startThreadNotifications(
   };
 
   const syncEnvironments = () => {
-    const { notificationMode, inAppNotificationsEnabled } = getClientSettings();
-    const enabled = notificationMode !== "off" || inAppNotificationsEnabled;
+    const { notificationMode, botNotificationMode, inAppNotificationsEnabled } =
+      getClientSettings();
+    const enabled =
+      notificationMode !== "off" || botNotificationMode !== "off" || inAppNotificationsEnabled;
     if (!enabled) closeToasts(() => true);
     const environmentIds = enabled ? registry.get(environmentSummaries.environmentIdsAtom) : [];
     const activeIds = new Set(environmentIds);
@@ -389,16 +536,17 @@ export function startThreadNotifications(
   };
 
   // Listeners that only exist for some notification modes, rebuilt when the mode changes.
-  let appliedMode: ClientSettings["notificationMode"] | null = null;
+  let appliedMode: string | null = null;
   let stopModeListeners = () => {};
   const applyMode = () => {
-    const nextMode = getClientSettings().notificationMode;
+    const { notificationMode, botNotificationMode } = getClientSettings();
+    const nextMode = `${notificationMode}:${botNotificationMode}`;
     if (nextMode === appliedMode) return;
     appliedMode = nextMode;
     stopModeListeners();
     clearPending();
     const stops: Array<() => void> = [];
-    if (hasDesktopNotifications(nextMode)) {
+    if (hasDesktopNotifications(notificationMode) || hasDesktopNotifications(botNotificationMode)) {
       const unsubscribeBadgeClear = window.desktopBridge?.onNotificationBadgeClear(clearPending);
       window.addEventListener("focus", clearPending);
       stops.push(() => {
@@ -407,7 +555,7 @@ export function startThreadNotifications(
         clearPending();
       });
     }
-    if (hasNotificationSound(nextMode)) {
+    if (hasNotificationSound(notificationMode) || hasNotificationSound(botNotificationMode)) {
       // Electron's default autoplay policy needs no gesture, unlike browsers.
       if (window.desktopBridge) unlockNotificationAudio();
       document.addEventListener("pointerdown", unlockNotificationAudio);

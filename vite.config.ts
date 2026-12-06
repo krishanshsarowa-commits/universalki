@@ -370,6 +370,9 @@ export default defineConfig({
       {
         files: [
           "apps/web/src/components/settings/AuthorizedClientsSettings.tsx",
+          // UniversalKi Settings → Phones reads a session's client metadata, as the file above does.
+          "apps/web/src/universal/PhonesSettingsPanel.tsx",
+          "apps/web/src/universal/phonesSettings.logic.ts",
           "apps/mobile/src/features/updates/app-updates.ts",
           "apps/web/src/components/device/DevicePhoneViewport.tsx",
           "apps/web/src/components/device/DeviceDuoViewport.tsx",
@@ -606,6 +609,10 @@ export default defineConfig({
           "**/{test-fixtures,*TestFixtures}.ts",
           "apps/mobile/src/features/development/**",
           "packages/client-runtime/src/rpc/**",
+          // UniversalKi's own Chat, Bots and phone screens are English only until the owner decides
+          // whether to translate them (docs/UCODE-PROGRESS.md, 2026-11-29).
+          "apps/web/src/universal/**",
+          "apps/mobile/src/universal/**",
         ],
         rules: { "t3code/no-untranslated-copy": "error" },
       },

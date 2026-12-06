@@ -24,6 +24,11 @@ export type SettingsPath =
   | "/settings/voice"
   | "/settings/appearance"
   | "/settings/chat"
+  | "/settings/chat-providers"
+  | "/settings/memory"
+  | "/settings/drive"
+  | "/settings/saved-archive"
+  | "/settings/import"
   | "/settings/diffs"
   | "/settings/keybindings"
   | "/settings/snap-shot"
@@ -34,6 +39,7 @@ export type SettingsPath =
   | "/settings/scheduled-tasks"
   | "/settings/source-control"
   | "/settings/worktrees"
+  | "/settings/phones"
   | "/settings/connections"
   | "/settings/access"
   | "/settings/secrets"
@@ -101,17 +107,23 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/projects": msg("Projects"),
   "/settings/general": msg("General"),
   "/settings/appearance": msg("Appearance"),
-  "/settings/chat": msg("Chat"),
+  "/settings/chat": msg("Composer"),
+  "/settings/chat-providers": msg("Providers & API keys"),
+  "/settings/memory": msg("Memory"),
+  "/settings/drive": msg("Drive"),
+  "/settings/saved-archive": msg("Archive"),
+  "/settings/import": msg("Import"),
   "/settings/diffs": msg("Diffs & pull requests"),
   "/settings/keybindings": msg("Keybindings"),
   "/settings/snap-shot": msg("SnapShots"),
-  "/settings/providers": msg("Providers"),
+  "/settings/providers": msg("Build providers"),
   "/settings/threads": msg("Threads"),
   "/settings/browser": msg("Browser"),
   "/settings/devices": msg("Devices"),
   "/settings/scheduled-tasks": msg("Scheduled tasks"),
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
+  "/settings/phones": msg("Phones"),
   "/settings/connections": msg("Environments"),
   "/settings/access": msg("Sharing & access"),
   "/settings/secrets": msg("Secrets"),
@@ -119,7 +131,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/labs": msg("Labs"),
   "/settings/about": msg("About"),
   "/settings/voice": msg("Voice"),
-  "/settings/archived": msg("Archive"),
+  "/settings/archived": msg("Archived threads"),
 };
 
 /** Sidebar labels; an entry of its own lets a translator shorten one below its page title. */
@@ -146,29 +158,36 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/general",
       "/settings/appearance",
       "/settings/chat",
-      "/settings/diffs",
       "/settings/keybindings",
       "/settings/voice",
+    ],
+  },
+  {
+    heading: msg("UniversalKi Chat"),
+    paths: ["/settings/chat-providers", "/settings/memory"],
+  },
+  {
+    heading: msg("Your data"),
+    paths: ["/settings/drive", "/settings/saved-archive", "/settings/import"],
+  },
+  {
+    heading: msg("UniversalKi Build"),
+    paths: [
+      "/settings/providers",
+      "/settings/threads",
+      "/settings/projects",
+      "/settings/source-control",
+      "/settings/worktrees",
+      "/settings/diffs",
+      "/settings/browser",
+      "/settings/devices",
+      "/settings/scheduled-tasks",
       "/settings/snap-shot",
     ],
   },
   {
-    heading: msg("Agents"),
-    paths: [
-      "/settings/providers",
-      "/settings/threads",
-      "/settings/browser",
-      "/settings/devices",
-      "/settings/scheduled-tasks",
-    ],
-  },
-  {
-    heading: msg("Code"),
-    paths: ["/settings/projects", "/settings/source-control", "/settings/worktrees"],
-  },
-  {
     heading: msg("Connections"),
-    paths: ["/settings/connections", "/settings/access", "/settings/secrets"],
+    paths: ["/settings/phones", "/settings/connections", "/settings/access", "/settings/secrets"],
   },
   {
     heading: msg("More"),
@@ -763,10 +782,30 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("notification sound alert completion input approval desktop")],
   },
   {
+    id: "bot-notifications",
+    title: msg("Bot notifications"),
+    to: "/settings/general",
+    searchTerms: ["notification bots finished approval automation alert desktop sound"],
+  },
+  {
     id: "in-app-notifications",
     title: msg("In-app notifications"),
     to: "/settings/general",
     searchTerms: [msg("notification toast popup completion input approval failure")],
+  },
+  {
+    id: "keep-running-in-background",
+    title: msg("Keep running when the window closes"),
+    to: "/settings/general",
+    searchTerms: ["background tray close window bots automations quit"],
+    desktopOnly: true,
+  },
+  {
+    id: "start-at-login",
+    title: msg("Start at login"),
+    to: "/settings/general",
+    searchTerms: ["autostart startup boot login tray automations background"],
+    desktopOnly: true,
   },
   {
     id: "language",
@@ -1383,6 +1422,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     desktopOnly: true,
   },
   {
+    id: "pair-a-phone",
+    title: msg("Pair a phone"),
+    to: "/settings/phones",
+    searchTerms: ["phone android mobile qr code scan pairing remove phones universalki app"],
+    desktopOnly: true,
+  },
+  {
     id: "network-access",
     title: msg("Network access"),
     to: "/settings/access",
@@ -1538,6 +1584,11 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/voice": null,
   "/settings/appearance": null,
   "/settings/chat": null,
+  "/settings/chat-providers": null,
+  "/settings/memory": null,
+  "/settings/drive": null,
+  "/settings/saved-archive": null,
+  "/settings/import": null,
   "/settings/diffs": null,
   "/settings/snap-shot": null,
   "/settings/keybindings": null,
@@ -1547,6 +1598,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/devices": null,
   "/settings/source-control": "environment-defaults",
   "/settings/worktrees": "project-defaults",
+  "/settings/phones": null,
   "/settings/connections": "connections",
   "/settings/access": "connections",
   "/settings/secrets": null,

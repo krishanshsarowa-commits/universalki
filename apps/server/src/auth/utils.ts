@@ -7,7 +7,11 @@ import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Digest is effectful; the cookie name stays a plain function.
 import * as NodeCrypto from "node:crypto";
 import * as NodeNet from "node:net";
-import { normalizeHostname } from "@t3tools/shared/hostClassification";
+import {
+  isSharedAddressSpaceHost,
+  isTailnetHost,
+  normalizeHostname,
+} from "@t3tools/shared/hostClassification";
 import * as Mac from "effect/crypto/Mac";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Result from "effect/Result";
@@ -170,13 +174,48 @@ const isLoopbackIpAddress = (address: string): boolean =>
   (NodeNet.isIPv4(address) && address.startsWith("127.")) || address === "::1";
 
 // A loopback peer is a local reverse proxy (Tailscale Serve); trust only the entry it appended.
-function resolveClientIpAddress(request: HttpServerRequest.HttpServerRequest): string | undefined {
+export function resolveClientIpAddress(
+  request: HttpServerRequest.HttpServerRequest,
+): string | undefined {
   const peer = readRemoteAddressFromSource(request.source);
   if (!peer || !isLoopbackIpAddress(peer)) {
     return peer;
   }
   const forwarded = normalizeIpAddress(request.headers["x-forwarded-for"]?.split(",").at(-1));
   return forwarded && NodeNet.isIP(forwarded) !== 0 ? forwarded : peer;
+}
+
+/** The decision belongs to this socket, never to a session's most recent address. */
+export function resolveSecretAnswerRoute(
+  request: HttpServerRequest.HttpServerRequest,
+  desktopBootstrap: boolean,
+): "local" | "tailscale" | "unavailable" {
+  const peer = readRemoteAddressFromSource(request.source);
+  if (!peer || !isLoopbackIpAddress(peer)) return "unavailable";
+  const forwarded = request.headers["x-forwarded-for"];
+  const forwardedHost = request.headers["x-forwarded-host"];
+  const forwardedProto = request.headers["x-forwarded-proto"];
+  if (
+    desktopBootstrap &&
+    !forwarded &&
+    !forwardedHost &&
+    !forwardedProto &&
+    !request.headers.forwarded
+  ) {
+    return "local";
+  }
+  const address = normalizeIpAddress(forwarded?.split(",").at(-1));
+  // Serve strips and supplies this identity header. A direct network peer cannot attest for Serve.
+  if (
+    address &&
+    NodeNet.isIP(address) !== 0 &&
+    (isSharedAddressSpaceHost(address) || isTailnetHost(address)) &&
+    forwardedProto === "https" &&
+    /^[a-z0-9.-]+\.ts\.net(?::\d+)?$/i.test(forwardedHost ?? "") &&
+    normalizeNonEmptyString(request.headers["tailscale-user-login"])
+  )
+    return "tailscale";
+  return "unavailable";
 }
 
 export function deriveAuthClientMetadata(input: {

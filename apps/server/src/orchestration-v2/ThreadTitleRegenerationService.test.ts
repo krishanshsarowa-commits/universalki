@@ -125,6 +125,7 @@ function createThread(input: {
   readonly command: string;
   readonly thread: string;
   readonly worktreePath?: string;
+  readonly title?: string;
 }) {
   return Effect.gen(function* () {
     const threads = yield* ThreadManagement.ThreadManagementService;
@@ -134,7 +135,7 @@ function createThread(input: {
       commandId: CommandId.make(input.command),
       threadId,
       projectId,
-      title: "Seed title",
+      title: input.title ?? "Seed title",
       modelSelection,
       runtimeMode: "full-access",
       interactionMode: "default",
@@ -532,6 +533,47 @@ describe("ThreadTitleRegenerationService", () => {
           }).pipe(Effect.provide(harness.layer));
         }
       }),
+  );
+
+  it.effect("keeps the title a user chose for a UniversalKi conversation", () =>
+    Effect.gen(function* () {
+      const harness = makeHarness();
+      yield* Effect.gen(function* () {
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const send = (threadId: ThreadId, name: string) =>
+          threads.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(`${name}:message`),
+            threadId,
+            messageId: MessageId.make(`${name}:message:message`),
+            text: "First prompt",
+            titleSeed: "First prompt",
+            attachments: [],
+            modelSelection,
+            dispatchMode: { type: "defer_start" },
+            createdBy: "user",
+            creationSource: "web",
+          });
+        // "New thread" is a title upstream would replace, so only UniversalKi's own rule keeps it.
+        const conversation = yield* createThread({
+          command: "universal:title:create",
+          thread: "universal:chat-title",
+          title: "New thread",
+        });
+        yield* send(conversation, "universal:title");
+        const kept = (yield* threads.getThreadProjection(conversation)).thread;
+        assert.equal(kept.title, "New thread");
+        assert.notOk(kept.titleRegeneration);
+        const coding = yield* createThread({
+          command: "coding:title:create",
+          thread: "coding",
+          title: "New thread",
+        });
+        yield* send(coding, "coding:title");
+        const seeded = (yield* threads.getThreadProjection(coding)).thread;
+        assert.equal(seeded.title, "First prompt");
+      }).pipe(Effect.provide(harness.layer));
+    }),
   );
 
   it.effect("arms and clears the regeneration marker through metadata commands", () =>

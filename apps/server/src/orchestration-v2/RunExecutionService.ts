@@ -1,3 +1,6 @@
+import { isAssistantProjectId, isBotProjectId } from "@t3tools/shared/universal/chatWorkspace";
+import * as Option from "effect/Option";
+import { UniversalBotFiles } from "../universal/UniversalBotFiles.ts";
 import { makeAssistantStreamingFilter } from "./assistantStreaming.ts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
@@ -728,6 +731,7 @@ export const layer: Layer.Layer<
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const finalizationObserver = yield* RunFinalizationService.RunFinalizationObserver;
     const turnAnalytics = yield* ProviderUsageAnalytics.ProviderTurnAnalytics;
+    const botFiles = yield* Effect.serviceOption(UniversalBotFiles);
     const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
 
     const writeFinalRunEvents = Effect.fn("RunExecutionService.writeFinalRunEvents")(
@@ -1118,6 +1122,10 @@ export const layer: Layer.Layer<
           Effect.map(Fiber.join),
         ),
       startRootRun: Effect.fn("RunExecutionService.startRootRun")(function* (input) {
+        // A new provider session reads the bot's instructions, so they must be current first.
+        if (Option.isSome(botFiles) && isBotProjectId(input.appThread.projectId)) {
+          yield* botFiles.value.refreshProject(input.appThread.projectId);
+        }
         const rootTurnOrigin: ProviderUsageAnalytics.ProviderTurnOrigin = {
           createdBy: input.message.createdBy,
           creationSource: input.message.creationSource,
@@ -1298,7 +1306,10 @@ export const layer: Layer.Layer<
         // continuation. Unlike the root's, these must hold the stream past owner loss.
         const childSnapshotPendingWork = new Set<ProviderThreadId>();
         let rootTurnOwnershipChecked = false;
-        const assistantStreaming = makeAssistantStreamingFilter(responseStreamingMode);
+        // UniversalKi Chat and bots show words as they arrive; Build keeps the chosen mode.
+        const assistantStreaming = makeAssistantStreamingFilter(
+          isAssistantProjectId(input.appThread.projectId) ? "live" : responseStreamingMode,
+        );
         // Set when ingestion ends or finalization settles the run's open items, which a later
         // streaming snapshot must not reopen.
         let idleFlushClosed = false;

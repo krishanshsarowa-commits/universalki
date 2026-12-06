@@ -52,11 +52,19 @@ export const SETTINGS_DEVICE_ONLY_PATHS: ReadonlySet<string> = new Set([
   "/settings/general",
   "/settings/appearance",
   "/settings/chat",
+  // UniversalKi Chat and saved work have one setup for the whole app, not one per project.
+  "/settings/chat-providers",
+  "/settings/memory",
+  "/settings/drive",
+  "/settings/saved-archive",
+  "/settings/import",
   "/settings/diffs",
   "/settings/snap-shot",
   "/settings/connections",
   // Access picks its environment on the page itself.
   "/settings/access",
+  // UniversalKi: Phones is always about this PC.
+  "/settings/phones",
   "/settings/about",
 ]);
 

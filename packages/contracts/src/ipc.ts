@@ -585,6 +585,17 @@ export const DesktopWslStateSchema = Schema.Struct({
   preflightError: Schema.NullOr(Schema.String),
 });
 
+export const DesktopBackgroundStateSchema = Schema.Struct({
+  /** False on systems where closing the window always quits. */
+  available: Schema.Boolean,
+  keepRunning: Schema.Boolean,
+  startAtLogin: Schema.Boolean,
+  startAtLoginAvailable: Schema.Boolean,
+  /** Someone else's start-up entry has the same name, and the app leaves it alone. */
+  startAtLoginBlocked: Schema.Boolean,
+});
+export type DesktopBackgroundState = typeof DesktopBackgroundStateSchema.Type;
+
 export type DesktopPreviewNavStatus =
   | { kind: "Idle" }
   | { kind: "Loading"; url: string; title: string }
@@ -1193,6 +1204,9 @@ export interface DesktopBridge {
   setWslBackendEnabled: (enabled: boolean) => Promise<DesktopWslState>;
   setWslDistro: (distro: string | null) => Promise<DesktopWslState>;
   setWslOnly: (enabled: boolean) => Promise<DesktopWslState>;
+  getBackgroundState: () => Promise<DesktopBackgroundState>;
+  setKeepRunningInBackground: (enabled: boolean) => Promise<DesktopBackgroundState>;
+  setStartAtLogin: (enabled: boolean) => Promise<DesktopBackgroundState>;
   pickFolder: (options?: PickFolderOptions) => Promise<string | null>;
   /** Maps a Windows path to the one a local backend (`primary` or `wsl:…`) sees; null when it cannot. */
   toLocalBackendPath: (backendId: string, windowsPath: string) => Promise<string | null>;

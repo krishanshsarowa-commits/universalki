@@ -1,4 +1,5 @@
 import { isListedThreadLineage, isWebhookDedupeTemplate } from "@t3tools/contracts";
+import { isBotProjectId } from "@t3tools/shared/universal/chatWorkspace";
 import {
   EnvironmentId,
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
@@ -91,6 +92,8 @@ export function matchesScheduledTaskScope(
   environmentId: EnvironmentId,
   projectId: ProjectId,
 ): boolean {
+  // A bot's automations have their own page in Bots.
+  if (isBotProjectId(projectId)) return false;
   if (scope.kind === "unavailable" || !scope.environmentIds.includes(environmentId)) return false;
   if (scope.kind === "project" || scope.kind === "checkout") {
     return scope.members.some(

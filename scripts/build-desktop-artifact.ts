@@ -63,7 +63,7 @@ import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 const LINUX_ICON_SIZES = [16, 22, 24, 32, 48, 64, 128, 256, 512] as const;
-const DESKTOP_APP_ID = "com.t3tools.t3code";
+const DESKTOP_APP_ID = "com.universalki.desktop";
 const APPLE_TEAM_ID_PATTERN = /^[A-Z0-9]{10}$/u;
 
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
@@ -315,6 +315,24 @@ export class DesktopBuildManifestRestoreError extends Schema.TaggedError<Desktop
 ) {
   override get message(): string {
     return `Failed to restore release manifests: ${this.failures.map((failure) => failure.filePath).join(", ")}`;
+  }
+}
+
+export class BundledPythonCopyError extends Schema.TaggedError<BundledPythonCopyError>()(
+  "BundledPythonCopyError",
+  { step: Schema.Literals(["copy", "check-links"]), cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return `Could not ${this.step === "copy" ? "copy" : "check the links in"} the bundled Python: ${String(this.cause)}`;
+  }
+}
+
+export class BundledPythonSymlinkError extends Schema.TaggedError<BundledPythonSymlinkError>()(
+  "BundledPythonSymlinkError",
+  { links: Schema.Array(Schema.String) },
+) {
+  override get message(): string {
+    return `The bundled Python would not work on another computer. Unsafe symlinks: ${this.links.slice(0, 5).join(", ")}`;
   }
 }
 
@@ -997,6 +1015,9 @@ export const DESKTOP_FILE_EXCLUSIONS = [
   "!apps/desktop/resources/browser-secret/**/*",
   "!apps/desktop/prod-resources/browser-secret",
   "!apps/desktop/prod-resources/browser-secret/**/*",
+  // Linux Python ships once, beside the archive in resources/python, which is what the sandbox runs.
+  "!apps/desktop/prod-resources/python",
+  "!apps/desktop/prod-resources/python/**/*",
   "!apps/desktop/prod-resources/apple-speech",
   "!apps/desktop/prod-resources/apple-speech/**/*",
   "!apps/desktop/prod-resources/windows-server",
@@ -1005,6 +1026,8 @@ export const DESKTOP_FILE_EXCLUSIONS = [
   "!apps/desktop/prod-resources/wsl-runtime.tar.gz.sha256",
   "!apps/desktop/gnome-extension",
   "!apps/desktop/gnome-extension/**/*",
+  "!apps/desktop/scripts",
+  "!apps/desktop/scripts/**/*",
 ] as const;
 // Windows terminal helpers cannot run on macOS and slow signing and notarization.
 export const MAC_FILE_EXCLUSIONS = [
@@ -1117,9 +1140,48 @@ export const LINUX_CAPTURE_EXTRA_RESOURCES = [
     to: "gnome-extension",
     filter: gnomeCaptureBundle.files,
   },
+  {
+    from: "apps/desktop/scripts",
+    to: "local-updater",
+    filter: ["local-appimage-updater.mjs"],
+  },
 ] as const;
+// A default recursive copy rewrites relative links as absolute paths on the build machine. Those
+// paths do not exist inside the code sandbox or on any other computer.
+export const copyBundledPython = Effect.fn("copyBundledPython")(function* (
+  source: string,
+  destination: string,
+) {
+  const path = yield* Path.Path;
+  yield* Effect.tryPromise({
+    try: () => NodeFSP.cp(source, destination, { recursive: true, verbatimSymlinks: true }),
+    catch: (cause) => new BundledPythonCopyError({ step: "copy", cause }),
+  });
+  const links = yield* Effect.tryPromise({
+    try: async () => {
+      const unsafe: Array<string> = [];
+      for (const entry of await NodeFSP.readdir(destination, {
+        recursive: true,
+        withFileTypes: true,
+      })) {
+        if (!entry.isSymbolicLink()) continue;
+        const link = path.join(entry.parentPath, entry.name);
+        const target = await NodeFSP.readlink(link);
+        const resolved = path.resolve(path.dirname(link), target);
+        if (path.isAbsolute(target) || !resolved.startsWith(destination + path.sep)) {
+          unsafe.push(`${path.relative(destination, link)} -> ${target}`);
+        }
+      }
+      return unsafe;
+    },
+    catch: (cause) => new BundledPythonCopyError({ step: "check-links", cause }),
+  });
+  if (links.length > 0) return yield* new BundledPythonSymlinkError({ links });
+});
+
 export const LINUX_BROWSER_SECRET_EXTRA_RESOURCES = [
   { from: "apps/desktop/prod-resources/browser-secret", to: "browser-secret" },
+  { from: "apps/desktop/prod-resources/python", to: "python" },
 ] as const;
 export const MAC_APPLE_SPEECH_EXTRA_RESOURCES = [
   { from: "apps/desktop/prod-resources/apple-speech", to: "apple-speech" },
@@ -2777,8 +2839,9 @@ export function resolveDesktopBuildIconAssets(version: string): DesktopBuildIcon
 
   return {
     macIconPng: BRAND_ASSET_PATHS.productionMacIconPng,
-    linuxIconPng: BRAND_ASSET_PATHS.productionLinuxIconPng,
-    windowsIconIco: BRAND_ASSET_PATHS.productionWindowsIconIco,
+    linuxIconPng: "assets/prod/universalki.png",
+    // The same logo as Linux, in the sizes Windows asks for (16 to 256 pixels).
+    windowsIconIco: "assets/prod/universalki-windows.ico",
   };
 }
 
@@ -2799,8 +2862,8 @@ export function resolvePackageManagerUserAgent(packageManager: string): string {
 
 export function resolveDesktopProductName(version: string): string {
   return resolveDesktopUpdateChannel(version) === "nightly"
-    ? "T3 Code (Nightly)"
-    : (desktopPackageJson.productName ?? "T3 Code");
+    ? "UniversalKi (Nightly)"
+    : (desktopPackageJson.productName ?? "UniversalKi");
 }
 
 export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
@@ -2818,12 +2881,13 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     | undefined,
   wslRuntimeBundled = false,
   arch?: typeof BuildArch.Type,
+  linuxBundledPython = true,
 ) {
   const buildConfig: Record<string, unknown> = {
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
     appId: DESKTOP_APP_ID,
     productName: resolveDesktopProductName(version),
-    artifactName: "T3-Code-${version}-${arch}.${ext}",
+    artifactName: "UniversalKi-${version}-${arch}.${ext}",
     electronLanguages: [...DESKTOP_ELECTRON_LANGUAGES],
     // runAsNode stays on: the app starts its server, helpers and the `t3` shim by running this
     // binary as Node, and that mode still accepts inspector flags.
@@ -2850,7 +2914,11 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     extraResources: [
       ...DESKTOP_EXTRA_RESOURCES,
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
-      ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
+      ...(platform === "linux"
+        ? linuxBundledPython
+          ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES
+          : LINUX_BROWSER_SECRET_EXTRA_RESOURCES.filter((entry) => entry.to !== "python")
+        : []),
       ...(platform === "mac" ? MAC_APPLE_SPEECH_EXTRA_RESOURCES : []),
       ...(platform === "win" ? WINDOWS_SERVER_EXTRA_RESOURCES : []),
       ...(platform === "win" && wslRuntimeBundled ? WSL_RUNTIME_EXTRA_RESOURCES : []),
@@ -2859,8 +2927,10 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   const updateChannel = resolveDesktopUpdateChannel(version);
   // Missing publish config infers a GitHub feed from tokens; staging has no repository, so manifest generation would crash.
   buildConfig.publish = null;
-  if (!isDesktopPreviewVersion(version)) {
-    const publishConfig = yield* resolveGitHubPublishConfig(updateChannel);
+  if (platform !== "linux" && !isDesktopPreviewVersion(version)) {
+    // Unsigned Windows builds cannot pass Authenticode auto-update verification, so omit the GitHub feed.
+    const publishConfig =
+      platform === "win" && !signed ? undefined : yield* resolveGitHubPublishConfig(updateChannel);
     if (publishConfig) {
       buildConfig.publish = [publishConfig];
     } else if (mockUpdates) {
@@ -2884,23 +2954,23 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         // macOS 26 offers Messages/Mail codes in every text field unless opted out.
         NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac: true,
         NSLocalNetworkUsageDescription:
-          "T3 Code connects to devices on your local network for remote environments and commands run by terminals and coding agents.",
+          "UniversalKi connects to devices on your local network for remote environments and commands run by terminals and coding agents.",
         NSCalendarsUsageDescription:
-          "Commands you run in T3 Code may need access to your calendars.",
+          "Commands you run in UniversalKi may need access to your calendars.",
         NSCalendarsFullAccessUsageDescription:
-          "Commands you run in T3 Code may need to read and write your calendar events.",
+          "Commands you run in UniversalKi may need to read and write your calendar events.",
         NSCalendarsWriteOnlyAccessUsageDescription:
-          "Commands you run in T3 Code may need to add events to your calendars.",
+          "Commands you run in UniversalKi may need to add events to your calendars.",
         NSScreenCaptureUsageDescription:
-          "T3 Code captures the active window when you use the window capture shortcut.",
+          "UniversalKi captures the active window when you use the window capture shortcut.",
         NSCameraUsageDescription:
-          "T3 Code lets commands run by terminals and coding agents use the camera.",
+          "UniversalKi lets commands run by terminals and coding agents use the camera.",
         NSMicrophoneUsageDescription:
-          "T3 Code lets commands run by terminals and coding agents use the microphone.",
+          "UniversalKi lets commands run by terminals and coding agents use the microphone.",
         NSAppleEventsUsageDescription:
-          "T3 Code lets commands run by terminals and coding agents control other apps.",
+          "UniversalKi lets commands run by terminals and coding agents control other apps.",
         NSSpeechRecognitionUsageDescription:
-          "T3 Code transcribes your dictation on this Mac when you choose Apple Speech.",
+          "UniversalKi transcribes your dictation on this Mac when you choose Apple Speech.",
         // macOS lists an app under Default web browser only when it opens web
         // pages as documents as well as http and https links (see protocols).
         CFBundleDocumentTypes: [
@@ -2914,8 +2984,8 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       },
       protocols: [
         {
-          name: "T3 Code",
-          schemes: ["t3code", "t3code-dev"],
+          name: "UniversalKi",
+          schemes: ["universal", "universal-dev"],
         },
         {
           name: "Web site URL",
@@ -2960,21 +3030,21 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     buildConfig.afterPack = path.join(repoRoot, "scripts/linux-after-pack.ts");
     buildConfig.linux = {
       target: target === "AppImage" ? [target, "deb"] : [target],
-      executableName: "t3code",
+      executableName: "universalki",
       icon: "icons",
       category: "Development",
       synopsis: "Desktop GUI for coding agents",
-      maintainer: "T3 Tools <hello@t3.codes>",
+      maintainer: "UniversalKi",
       protocols: [
         {
-          name: "T3 Code",
-          schemes: ["t3code", "t3code-dev"],
+          name: "UniversalKi",
+          schemes: ["universal", "universal-dev"],
         },
       ],
       desktop: {
         entry: {
           // Match Electron's WM_CLASS from setDesktopName so docks use this launcher.
-          StartupWMClass: "com.t3tools.T3Code",
+          StartupWMClass: "com.universalki.UCode",
         },
       },
     };
@@ -2982,17 +3052,21 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     if (buildConfig.publish) {
       buildConfig.appImage = {
         artifactName:
-          updateChannel === "nightly" ? "T3-Code-Nightly-${arch}.${ext}" : "T3-Code-${arch}.${ext}",
+          updateChannel === "nightly"
+            ? "UniversalKi-Nightly-${arch}.${ext}"
+            : "UniversalKi-${arch}.${ext}",
       };
     }
     buildConfig.deb = {
       // FPM runs outside the staged app directory, so source paths must be absolute.
       fpm: [
-        `${path.join(repoRoot, "apps/desktop/resources/linux/com.t3tools.t3code.metainfo.xml")}=/usr/share/metainfo/com.t3tools.t3code.metainfo.xml`,
-        `${path.join(repoRoot, "LICENSE")}=/usr/share/doc/t3code/copyright`,
+        `${path.join(repoRoot, "apps/desktop/resources/linux/com.universalki.desktop.metainfo.xml")}=/usr/share/metainfo/com.universalki.desktop.metainfo.xml`,
+        `${path.join(repoRoot, "LICENSE")}=/usr/share/doc/universalki/copyright`,
       ],
       // Debian 13 and Ubuntu 24.04 use 64-bit-time names; retain old-name fallbacks.
       depends: [
+        "bubblewrap",
+        "python3",
         "libasound2t64 | libasound2",
         "libatspi2.0-0t64 | libatspi2.0-0",
         "libgbm1",
@@ -3849,6 +3923,12 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
         path.join(extensionDir, file),
       );
     }
+    const updaterScriptsDir = path.join(stageAppDir, "apps/desktop/scripts");
+    yield* fs.makeDirectory(updaterScriptsDir, { recursive: true });
+    yield* fs.copyFile(
+      path.join(repoRoot, "apps/desktop/scripts/local-appimage-updater.mjs"),
+      path.join(updaterScriptsDir, "local-appimage-updater.mjs"),
+    );
   }
   if (options.platform === "mac" && options.target === "dmg") {
     yield* stageDesktopDmgBackground(
@@ -3906,6 +3986,17 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   // electron-builder is filtering out stageResourcesDir directory in the AppImage for production
   const stageProdResourcesDir = path.join(stageAppDir, "apps/desktop/prod-resources");
   yield* fs.copy(stageResourcesDir, stageProdResourcesDir);
+  const bundledPythonSource = path.join(repoRoot, "apps/desktop/prod-resources/python");
+  const hasBundledPython =
+    options.platform === "linux" &&
+    (yield* fs.exists(bundledPythonSource).pipe(Effect.orElseSucceed(() => false)));
+  if (hasBundledPython) {
+    yield* copyBundledPython(bundledPythonSource, path.join(stageProdResourcesDir, "python"));
+  } else if (options.platform === "linux") {
+    yield* Effect.log(
+      "[desktop-artifact] No bundled Linux Python staged at apps/desktop/prod-resources/python; using system python3 fallback.",
+    );
+  }
 
   const configuredMacPasskeySigning =
     options.platform === "mac" && options.signed
@@ -3965,7 +4056,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       ? path.join(stageAppDir, WINDOWS_SERVER_RESOURCE_SOURCE_DIR, WINDOWS_SERVER_ASAR_RESOURCE)
       : undefined;
   const stagePackageJson: StagePackageJson = {
-    name: "t3code",
+    name: "universalki",
     version: appVersion,
     buildVersion: appVersion,
     t3codeCommitHash: commitHash,
@@ -3974,10 +4065,10 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     private: true,
     packageManager: rootPackageJson.packageManager,
     description:
-      "T3 Code is an open-source desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop, web, or mobile to continue working remotely.",
+      "UniversalKi brings together UniversalKi Chat, for conversations with your choice of AI provider, UniversalKi Build, a complete workspace for coding agents, and UniversalKi Bots, your own team of AI bots.",
     license: "MIT",
-    homepage: "https://t3.codes",
-    author: "T3 Tools",
+    homepage: "https://github.com/krishanshsarowa-commits/universalki",
+    author: "UniversalKi",
     main: "apps/desktop/dist-electron/boot.cjs",
     build: yield* createBuildConfig(
       options.platform,
@@ -3994,6 +4085,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
         : undefined,
       bundlesWslRuntime({ platform: options.platform, runtimeArchivePath: options.wslRuntime }),
       options.arch,
+      hasBundledPython,
     ),
     dependencies: stageDependencies,
     devDependencies: {

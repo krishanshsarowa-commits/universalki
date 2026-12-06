@@ -107,6 +107,14 @@ describe("scheduled task settings scope", () => {
     ).toEqual(expected);
   });
 
+  it("leaves bots' automations out of every scope, because they have their own page", () => {
+    const botProject = ProjectId.make(`universal-project:bot-${"a".repeat(32)}`);
+    for (const search of [{}, { project: "t3code" }] as const) {
+      const scope = resolveSettingsScope(search, groups, environments);
+      expect(matchesScheduledTaskScope(scope, laptopId, botProject)).toBe(false);
+    }
+  });
+
   it("defaults a new task to a pinned open project, and to an archived one only when scoped to it", () => {
     const at = "2026-01-01T00:00:00.000Z";
     const project = (id: string, pinnedAt: string | null, archivedAt: string | null) => ({

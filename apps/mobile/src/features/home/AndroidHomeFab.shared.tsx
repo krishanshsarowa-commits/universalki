@@ -5,6 +5,9 @@ export function AndroidHomeFabLayout(props: {
   readonly children: ReactNode;
   readonly sidebar?: boolean;
   readonly disabled?: boolean;
+  /** UniversalKi: the Bots tab shows "New bot" with a plus; Threads keeps "New thread". */
+  readonly label?: string;
+  readonly icon?: "compose" | "plus";
 }) {
   return <>{props.children}</>;
 }

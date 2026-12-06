@@ -235,6 +235,8 @@ describe("DesktopSettings", () => {
           wslBackendEnabled: false,
           wslOnly: false,
           wslDistro: null,
+          keepRunningInBackground: true,
+          backgroundNoticeShown: false,
         } satisfies DesktopAppSettings.DesktopSettings);
       }),
     ),
@@ -388,6 +390,8 @@ describe("DesktopSettings", () => {
           wslBackendEnabled: false,
           wslOnly: false,
           wslDistro: null,
+          keepRunningInBackground: true,
+          backgroundNoticeShown: false,
         } satisfies DesktopAppSettings.DesktopSettings);
       }),
       { appVersion: "0.0.17-nightly.20260415.1" },
@@ -417,6 +421,8 @@ describe("DesktopSettings", () => {
           wslBackendEnabled: false,
           wslOnly: false,
           wslDistro: null,
+          keepRunningInBackground: true,
+          backgroundNoticeShown: false,
         } satisfies DesktopAppSettings.DesktopSettings);
       }),
       { appVersion: "0.0.17-nightly.20260415.1" },
@@ -494,6 +500,21 @@ describe("DesktopSettings", () => {
         const loaded = yield* settings.load;
         assert.equal(loaded.wslBackendEnabled, true);
         assert.equal(loaded.wslDistro, "Ubuntu-22.04");
+      }),
+    ),
+  );
+  it.effect("keeps running in the background unless told otherwise, and remembers both", () =>
+    withSettings(
+      Effect.gen(function* () {
+        const settings = yield* DesktopAppSettings.DesktopAppSettings;
+        assert.isTrue((yield* settings.load).keepRunningInBackground);
+        assert.isFalse((yield* settings.load).backgroundNoticeShown);
+        assert.isTrue((yield* settings.setKeepRunningInBackground(false)).changed);
+        assert.isFalse((yield* settings.setKeepRunningInBackground(false)).changed);
+        assert.isTrue((yield* settings.setBackgroundNoticeShown).changed);
+        const reloaded = yield* settings.load;
+        assert.isFalse(reloaded.keepRunningInBackground);
+        assert.isTrue(reloaded.backgroundNoticeShown);
       }),
     ),
   );

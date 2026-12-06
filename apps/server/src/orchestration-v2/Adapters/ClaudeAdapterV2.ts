@@ -1,3 +1,4 @@
+import { isAssistantWorkspace, isChatWorkspace } from "@t3tools/shared/universal/chatWorkspace";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import {
   compactDynamicToolOutput,
@@ -228,6 +229,7 @@ import {
 } from "../../provider/claudeUsageLimits.ts";
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import {
+  T3_CODE_BROWSER_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
@@ -2761,6 +2763,7 @@ export function makeClaudeQueryOptions(input: {
           (input.mcpServers === undefined
             ? ""
             : T3_CODE_ORCHESTRATION_INSTRUCTIONS +
+              T3_CODE_BROWSER_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH +
               CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
               CLAUDE_SEND_TO_USER_INSTRUCTIONS +
               (deviceInstructions
@@ -2877,6 +2880,7 @@ export const readClaudeLaunchArgSettings = Effect.fn("ClaudeAdapterV2.readLaunch
 );
 
 export const CLAUDE_T3_MCP_TOOL_WILDCARD = "mcp__t3-code__*";
+export const CLAUDE_CHAT_WEB_TOOLS: ReadonlyArray<string> = ["WebSearch", "WebFetch"];
 
 // Keep in sync with OrchestratorToolkit Tool.Readonly annotations; ClaudeAdapterV2.test.ts checks this.
 export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
@@ -13960,6 +13964,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           queryPolicy: Effect.Success<ReturnType<typeof queryPolicyForTurn>>,
         ) {
           const mcpSession = yield* mcpSessions.read(turnInput.threadId);
+          const chatWorkspace = isChatWorkspace(turnInput.runtimePolicy.cwd);
+          const allowedTools = isAssistantWorkspace(turnInput.runtimePolicy.cwd)
+            ? [...(queryPolicy.allowedTools ?? []), ...CLAUDE_CHAT_WEB_TOOLS]
+            : queryPolicy.allowedTools;
           // Claude Code defers its goal Stop hook only for its own background tasks, so a goal
           // re-prompts in a loop while T3 work that will wake this thread is still running.
           const onStop: HookCallback = () =>
@@ -13972,11 +13980,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             );
           const mcpOverrides = claudeMcpQueryOverrides({
             mcpSession,
+            // In Chat only the web runs unasked, so saved-work tools get the normal prompt too.
             readOnlySandbox:
+              chatWorkspace ||
               sandboxPolicyKindForClaudeRuntimePolicy(turnInput.runtimePolicy) === "readOnly",
-            ...(queryPolicy.allowedTools === undefined
-              ? {}
-              : { allowedTools: queryPolicy.allowedTools }),
+            ...(allowedTools === undefined ? {} : { allowedTools }),
           });
           const queryPolicyKey = claudeEffectiveQueryPolicyKey(
             queryPolicy,

@@ -1437,6 +1437,7 @@ export const make = Effect.gen(function* () {
           : "one-time-token",
       ...(input?.label ? { label: input.label } : {}),
       ...(input?.access && input.purpose !== "peer-link" ? { mcpApproval: input.access } : {}),
+      ...(input?.ttlSeconds !== undefined ? { ttl: Duration.seconds(input.ttlSeconds) } : {}),
     }).pipe(
       Effect.map((issued) => ({
         ...toPairingCredential(issued),

@@ -105,6 +105,9 @@ it.effect.each([
       profileReporter: Effect.succeed(() => Effect.void),
       openDownload: () => Effect.succeedNone,
       answerFileChooser: () => Effect.succeed(false),
+      startWorkflow: () => Effect.die("unused"),
+      stopWorkflow: () => Effect.die("unused"),
+      workflowStatus: () => Effect.succeed({ recording: false, stepCount: 0 }),
       attachViewer: (input) =>
         Effect.sync(() => {
           attachments.push(input);
@@ -181,6 +184,9 @@ it.effect("sends replies ahead of stale frames and only the newest frame after a
       profileReporter: Effect.succeed(() => Effect.void),
       openDownload: () => Effect.succeedNone,
       answerFileChooser: () => Effect.succeed(false),
+      startWorkflow: () => Effect.die("unused"),
+      stopWorkflow: () => Effect.die("unused"),
+      workflowStatus: () => Effect.succeed({ recording: false, stepCount: 0 }),
       attachViewer: () => Effect.succeed({ output, input: () => Effect.void }),
     });
     const services = yield* Layer.build(
@@ -261,6 +267,9 @@ it.effect.each([
       profileReporter: Effect.succeed(() => Effect.void),
       openDownload: () => Effect.succeedNone,
       answerFileChooser: () => Effect.succeed(false),
+      startWorkflow: () => Effect.die("unused"),
+      stopWorkflow: () => Effect.die("unused"),
+      workflowStatus: () => Effect.succeed({ recording: false, stepCount: 0 }),
       attachViewer: () => {
         attachments++;
         return Effect.die("unauthorized viewer must not attach");
@@ -308,6 +317,9 @@ it.effect("serves a tab's download only to an authorized session", () =>
             : Option.none();
         }),
       answerFileChooser: () => Effect.succeed(false),
+      startWorkflow: () => Effect.die("unused"),
+      stopWorkflow: () => Effect.die("unused"),
+      workflowStatus: () => Effect.succeed({ recording: false, stepCount: 0 }),
       attachViewer: () => Effect.die("unused"),
     });
     const serve = (scopes: ReadonlyArray<AuthEnvironmentScope>, url: string) =>
@@ -349,6 +361,9 @@ it.effect("passes uploaded files to the page's open picker and needs operate sco
       clearProfile: () => Effect.void,
       profileReporter: Effect.succeed(() => Effect.void),
       openDownload: () => Effect.succeedNone,
+      startWorkflow: () => Effect.die("unused"),
+      stopWorkflow: () => Effect.die("unused"),
+      workflowStatus: () => Effect.succeed({ recording: false, stepCount: 0 }),
       answerFileChooser: (input) =>
         Effect.sync(() => {
           answers.push({
@@ -419,6 +434,9 @@ it.effect.each([
       profileReporter: Effect.succeed(() => Effect.void),
       openDownload: () => Effect.succeedNone,
       answerFileChooser: () => Effect.succeed(false),
+      startWorkflow: () => Effect.die("unused"),
+      stopWorkflow: () => Effect.die("unused"),
+      workflowStatus: () => Effect.succeed({ recording: false, stepCount: 0 }),
       attachViewer: () => Effect.fail(new ServerBrowser.ServerBrowserLaunchError({ cause: error })),
     });
     const services = yield* Layer.build(

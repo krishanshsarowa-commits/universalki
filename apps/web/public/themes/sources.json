@@ -1,0 +1,65 @@
+[
+  {
+    "file": "scenic.mp4",
+    "source": "https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260826_124724_bc041163-d651-425f-aea3-2acc1efc2c96.mp4",
+    "bytes": 5350363,
+    "sha256": "4bfda5f2271a4830cf0cf503a95b5e5a0ff7921458e9cd45cb0769a75b116142"
+  },
+  {
+    "file": "architectural.mp4",
+    "source": "https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260928_024808_abbfad57-4496-4906-9abc-49f0d153d287.mp4",
+    "bytes": 1090840,
+    "sha256": "2257746b636d3e874244f491c69afa8d087f52ed8f7faae4ad8ed06e88964083",
+    "sourceBytes": 1202278,
+    "sourceSha256": "07f15e7b6d021dae2d5c4d864f5a0f3328fa4f6824042278c724870223b23a69",
+    "processing": "FFmpeg 7.0.2: libx264, main profile level 4.0, yuv420p, CRF 22, faststart; original 1920x1080, 24 fps and 193 frames retained; silent decorative clip."
+  },
+  {
+    "file": "architectural-poster.webp",
+    "source": "https://d2ol7oe51mr4n9.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/b5f79c5a-2ebd-41ef-865e-24c660ac98bd.png",
+    "bytes": 46494,
+    "sha256": "09fd2bec81aeadabb36500894c4e0a829d1f752bc18c0470102ec3f17c4ea4ca"
+  },
+  {
+    "file": "chakra-petch-bold.ttf",
+    "source": "https://fonts.gstatic.com/s/chakrapetch/v13/cIflMapbsEk7TDLdtEz1BwkeJI9FQA.ttf",
+    "bytes": 70140,
+    "sha256": "c9c2ee076c89bce96fe318e91d1ff06f0b5217175373755adb70365a66d4ec64"
+  },
+  {
+    "file": "instrument-serif-italic.ttf",
+    "source": "https://fonts.gstatic.com/s/instrumentserif/v5/jizHRFtNs2ka5fXjeivQ4LroWlx-6zATiw.ttf",
+    "bytes": 64208,
+    "sha256": "fecf4861d5202405b8bd45c683858b6870642a026784fe0dbf88ff55dedee8a0"
+  },
+  {
+    "file": "chakra-petch-OFL.txt",
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/chakrapetch/OFL.txt",
+    "bytes": 4396,
+    "sha256": "13831d02389d917d22fcfa6c79f98f8acbf61d230add0e73a4d4dc5f3bfb9e56"
+  },
+  {
+    "file": "instrument-serif-OFL.txt",
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/instrumentserif/OFL.txt",
+    "bytes": 4405,
+    "sha256": "129ed7618959716959f2941fdd5b49e0ad6e6c1d78726761786a00253d865521"
+  },
+  {
+    "file": "scenic-poster.webp",
+    "source": "Still extracted at 1 second from scenic.mp4 (1440px wide, WebP quality 85)",
+    "bytes": 41560,
+    "sha256": "c133d9149ef335fbfcc7f36f705bcc178ed4487fc5ad70a9c36a76603b23867c"
+  },
+  {
+    "file": "noto-serif-display-bold.ttf",
+    "source": "Ubuntu package fonts-noto-core 20201225-2: /usr/share/fonts/truetype/noto/NotoSerifDisplay-Bold.ttf (Noto, https://github.com/googlei18n/noto-fonts); unchanged",
+    "bytes": 568796,
+    "sha256": "8666c2488e681a31670f9fc0b5d59fa4f21f2a0664a76876fe49ebd832f673c7"
+  },
+  {
+    "file": "noto-serif-display-OFL.txt",
+    "source": "Copyright line from /usr/share/doc/fonts-noto-core/copyright, followed by the SIL Open Font License 1.1 text as in chakra-petch-OFL.txt",
+    "bytes": 4413,
+    "sha256": "e18c2cccdb909235cb7ba2b93857d3c14cc75ddf59b8e48d665c5fa2638e41d3"
+  }
+]

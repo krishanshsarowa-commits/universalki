@@ -9911,6 +9911,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         assert.equal(shell?.pendingRuntimeRequest?.id, "secret:b");
         assert.isTrue(shell?.pendingRuntimeRequest?.blocking);
         assert.isTrue(shell?.pendingRuntimeRequest?.userOnly);
+        assert.deepEqual(shell?.pendingRuntimeRequest?.secretRequest, {
+          label: "Test credential",
+          reason: "Test pending input",
+        });
       }
 
       const requestId = RuntimeRequestId.make(`request:${suffix}:async`);

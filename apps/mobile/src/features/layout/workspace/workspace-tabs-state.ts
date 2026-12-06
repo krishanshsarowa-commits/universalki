@@ -51,7 +51,9 @@ export function initialWorkspaceTabsState(
     selectedTab,
     selectionRevision: 0,
     tabs: {
+      waiting: emptyTab(),
       threads: emptyTab(),
+      bots: emptyTab(),
       pullRequests: emptyTab(),
       issues: emptyTab(),
       workflows: emptyTab(),

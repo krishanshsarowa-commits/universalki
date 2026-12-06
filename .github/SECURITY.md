@@ -1,8 +1,16 @@
-# Security policy
+# Security Policy
 
-Report security vulnerabilities affecting T3 Code or T3 Tools-operated infrastructure to
-[security@t3.codes](mailto:security@t3.codes). Please do not disclose them publicly until we have had
-a reasonable opportunity to investigate and remediate them.
+UniversalKi is an independent, unofficial open-source fork of T3 Code (`pingdotgg/t3code`).
 
-See the [full security policy](https://t3.codes/security-policy) for reporting details, scope,
-and safe harbor terms for good-faith research.
+## Reporting a Vulnerability
+
+If you discover a security vulnerability in **UniversalKi** (for example: credential handling, sandbox escape, updater integrity, or secret redaction):
+
+1. **Please do not open a public issue with exploit details or real credentials.**
+2. Use GitHub's **Private Vulnerability Reporting** (Security Advisories) on `https://github.com/krishanshsarowa-commits/universalki/security/advisories/new` if enabled, or open a minimal issue asking for a private contact channel without disclosing exploit details.
+3. If the vulnerability affects upstream **T3 Code** directly, please also follow T3 Code's security reporting instructions at `https://github.com/pingdotgg/t3code`.
+
+## Scope notes
+
+- UniversalKi stores user secrets locally on your machine (`~/.local/share/universalki-ucode`) and sends zero telemetry.
+- Please never attach unredacted logs, `statev2.sqlite`, or API keys (`sk-`, `ak_`, `ck_`, `gho_`, etc.) to public bug reports.

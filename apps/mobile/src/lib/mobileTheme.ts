@@ -62,6 +62,44 @@ export function resolveMobileThemeIds(preferences: {
   };
 }
 
+/**
+ * The appearances a theme has. UniversalKi's own themes (Orange Galaxy and the UNI styles) are
+ * dark only; T3's themes and Material You have both.
+ */
+export function mobileThemeAppearances(
+  themeId: MobileThemeId,
+): ReadonlyArray<MobileThemeAppearance> {
+  const theme = BUILT_IN_THEMES.find((candidate) => candidate.id === themeId);
+  if (!theme) return ["light", "dark"];
+  return (["light", "dark"] as const).filter(
+    (appearance) => getThemeColorsForAppearance(theme, appearance) !== null,
+  );
+}
+
+/** The appearance a theme shows in: the one asked for when it has it, otherwise its own. */
+export function shownMobileThemeAppearance(
+  themeId: MobileThemeId,
+  requested: MobileThemeAppearance,
+): MobileThemeAppearance {
+  const appearances = mobileThemeAppearances(themeId);
+  return appearances.includes(requested) ? requested : (appearances[0] ?? requested);
+}
+
+/**
+ * What is on screen when `requested` is asked for. A dark-only theme picked for light stays dark,
+ * as on the PC, and is then the theme for both appearances so the colours and the system bars agree.
+ */
+export function resolveShownMobileTheme(
+  themeIds: MobileThemeIds,
+  requested: MobileThemeAppearance,
+): { readonly themeIds: MobileThemeIds; readonly appearance: MobileThemeAppearance } {
+  const themeId = themeIds[requested];
+  const appearance = shownMobileThemeAppearance(themeId, requested);
+  return appearance === requested
+    ? { themeIds, appearance }
+    : { themeIds: { light: themeId, dark: themeId }, appearance };
+}
+
 export function createMobileThemeSelectionPatch(
   themeIds: MobileThemeIds,
   activeAppearance: MobileThemeAppearance,
@@ -448,6 +486,21 @@ export function createMobileThemeVariables(
   };
 }
 
+/**
+ * A palette with every see-through colour drawn on its canvas. The phone works out text colours by
+ * contrast with solid surfaces, so Orange Galaxy's glass (see-through on the PC, over the sky) is
+ * made solid first; otherwise a faint tint reads as near-white and the text turns dark grey.
+ * Solid palettes, such as all of T3's, come back unchanged.
+ */
+export function solidMobileThemeColors(colors: ThemeColors): ThemeColors {
+  return Object.fromEntries(
+    Object.entries(colors).map(([role, value]) => [
+      role,
+      typeof value === "string" ? flattenThemeColor(value, colors.canvas) : value,
+    ]),
+  ) as ThemeColors;
+}
+
 export function getMobileThemeColors(
   themeId: SharedMobileThemeId,
   appearance: MobileThemeAppearance,
@@ -456,14 +509,16 @@ export function getMobileThemeColors(
     return appearance === "dark" ? T3_CODE_DARK_THEME_COLORS : T3_CODE_LIGHT_THEME_COLORS;
   }
   const theme = BUILT_IN_THEMES.find((candidate) => candidate.id === themeId) ?? T3_CHAT_THEME;
-  return getThemeColorsForAppearance(theme, appearance) ?? theme.colors;
+  return solidMobileThemeColors(getThemeColorsForAppearance(theme, appearance) ?? theme.colors);
 }
 
 export function getMobileThemeVariables(
   themeId: SharedMobileThemeId,
-  appearance: MobileThemeAppearance,
+  requestedAppearance: MobileThemeAppearance,
   overrides: Partial<MobileThemeVariables> | null = null,
 ): MobileThemeVariables {
+  // A dark-only theme asked for in light keeps its dark variables.
+  const appearance = shownMobileThemeAppearance(themeId, requestedAppearance);
   const colors = getMobileThemeColors(themeId, appearance);
   const groupedCard =
     themeId === DEFAULT_MOBILE_THEME_ID

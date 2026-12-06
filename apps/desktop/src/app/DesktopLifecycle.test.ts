@@ -13,6 +13,7 @@ import type * as Electron from "electron";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopLifecycle from "./DesktopLifecycle.ts";
 import * as DesktopShutdown from "./DesktopShutdown.ts";
@@ -133,6 +134,7 @@ describe("DesktopLifecycle", () => {
         ),
         Layer.provideMerge(layerDesktopWindow()),
         Layer.provideMerge(layerEnvironment),
+        Layer.provideMerge(DesktopAppSettings.layerTest()),
         Layer.provideMerge(DesktopShutdown.layer),
         Layer.provideMerge(DesktopState.layer),
       );
@@ -205,6 +207,7 @@ describe("DesktopLifecycle", () => {
         Layer.provideMerge(layerElectronWindow(destroyAll)),
         Layer.provideMerge(layerDesktopWindow({ flushMainWindowBounds })),
         Layer.provideMerge(layerEnvironment),
+        Layer.provideMerge(DesktopAppSettings.layerTest()),
         Layer.provideMerge(layerDesktopShutdown),
         Layer.provideMerge(DesktopState.layer),
       );
@@ -229,6 +232,61 @@ describe("DesktopLifecycle", () => {
     }),
   );
 
+  describe("when the last window goes away", () => {
+    const closeAll = (platform: NodeJS.Platform, keepRunningInBackground: boolean) =>
+      Effect.gen(function* () {
+        const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
+        const quits = yield* Ref.make(0);
+        const layer = DesktopLifecycle.layer.pipe(
+          Layer.provideMerge(
+            layerElectronApp(
+              appListeners,
+              Ref.update(quits, (n) => n + 1),
+            ),
+          ),
+          Layer.provideMerge(layerElectronTheme),
+          Layer.provideMerge(layerElectronWindow()),
+          Layer.provideMerge(layerDesktopWindow()),
+          Layer.provideMerge(
+            Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+              platform,
+              isDevelopment: false,
+              appImagePath: Option.none(),
+            } as DesktopEnvironment.DesktopEnvironment["Service"]),
+          ),
+          Layer.provideMerge(
+            DesktopAppSettings.layerTest({
+              ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+              keepRunningInBackground,
+            }),
+          ),
+          Layer.provideMerge(DesktopShutdown.layer),
+          Layer.provideMerge(DesktopState.layer),
+        );
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
+            appListeners.get("window-all-closed")?.();
+            yield* Effect.yieldNow;
+          }),
+        ).pipe(Effect.provide(layer));
+        return yield* Ref.get(quits);
+      });
+
+    it.live("stays running on Linux, for the tray to make another", () =>
+      Effect.map(closeAll("linux", true), (quits) => assert.equal(quits, 0)),
+    );
+    it.live("quits on Linux when the setting is off", () =>
+      Effect.map(closeAll("linux", false), (quits) => assert.equal(quits, 1)),
+    );
+    it.live("stays running on Windows too", () =>
+      Effect.map(closeAll("win32", true), (quits) => assert.equal(quits, 0)),
+    );
+    it.live("quits on Windows when the setting is off", () =>
+      Effect.map(closeAll("win32", false), (quits) => assert.equal(quits, 1)),
+    );
+  });
+
   it.effect("relaunches without the app link that launched it", () =>
     Effect.gen(function* () {
       const relaunched = yield* Deferred.make<Electron.RelaunchOptions>();
@@ -249,6 +307,7 @@ describe("DesktopLifecycle", () => {
         Layer.provideMerge(layerElectronWindow()),
         Layer.provideMerge(layerDesktopWindow()),
         Layer.provideMerge(layerEnvironment),
+        Layer.provideMerge(DesktopAppSettings.layerTest()),
         Layer.provideMerge(DesktopShutdown.layer),
         Layer.provideMerge(DesktopState.layer),
       );
@@ -264,8 +323,9 @@ describe("DesktopLifecycle", () => {
         Effect.provideService(HostProcess.Arguments, [
           "/opt/T3 Code/t3code",
           "--no-sandbox",
-          "T3CODE://pair?token=spent",
-          "t3code://new?prompt=hello",
+          "--start-hidden",
+          "UNIVERSAL://pair?token=spent",
+          "universal://new?prompt=hello",
         ]),
       );
 
@@ -291,6 +351,7 @@ describe("DesktopLifecycle", () => {
         Layer.provideMerge(layerElectronWindow()),
         Layer.provideMerge(layerDesktopWindow()),
         Layer.provideMerge(layerEnvironment),
+        Layer.provideMerge(DesktopAppSettings.layerTest()),
         // Nothing marks this shutdown complete, so it stays pending.
         Layer.provideMerge(DesktopShutdown.layer),
         Layer.provideMerge(DesktopState.layer),
@@ -344,6 +405,7 @@ describe("DesktopLifecycle", () => {
         Layer.provideMerge(layerElectronWindow()),
         Layer.provideMerge(layerDesktopWindow({ activate })),
         Layer.provideMerge(layerEnvironment),
+        Layer.provideMerge(DesktopAppSettings.layerTest()),
         Layer.provideMerge(DesktopShutdown.layer),
         Layer.provideMerge(DesktopState.layer),
       );

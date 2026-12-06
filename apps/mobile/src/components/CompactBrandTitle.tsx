@@ -2,9 +2,10 @@ import { NATIVE_WORKSPACE_COLUMNS_SUPPORTED } from "../native/NativeWorkspaceCol
 import Constants from "expo-constants";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
-import { Platform, View } from "react-native";
+import { Image, Platform, View } from "react-native";
 
 import { AppText as Text } from "./ui/AppText";
+import { APP_NAME, isUniversalKiBuild } from "../universal/universalBuild";
 import { T3Wordmark } from "./T3Wordmark";
 import { IPAD_HOME_TITLE_OFFSET } from "../lib/layoutMetrics";
 import { resolveMobileStageLabel } from "../lib/mobileBranding";
@@ -34,7 +35,8 @@ export function CompactBrandTitle(
   // Measured only while the badge shows, so hiding it does not make it look like it fits.
   const [fullWidth, setFullWidth] = useState<number | null>(null);
   const showStage =
-    !props.fit || availableWidth === null || fullWidth === null || fullWidth <= availableWidth;
+    stageLabel !== null &&
+    (!props.fit || availableWidth === null || fullWidth === null || fullWidth <= availableWidth);
 
   const title = (
     <View
@@ -42,7 +44,9 @@ export function CompactBrandTitle(
         props.fit && showStage ? (event) => setFullWidth(event.nativeEvent.layout.width) : undefined
       }
       aria-level={1}
-      accessibilityLabel={props.accessibilityLabel ?? gt("T3 Code, Threads")}
+      accessibilityLabel={
+        props.accessibilityLabel ?? gt("{product}, Threads", { product: APP_NAME })
+      }
       accessible
       role="heading"
       className="flex-row items-center gap-1.5"
@@ -52,16 +56,28 @@ export function CompactBrandTitle(
         props.fit && { flexShrink: 0 },
       ]}
     >
-      <T3Wordmark colorClassName="accent-icon" height={Math.round(15 * scale)} />
-      {/* A logo beside a fixed-size wordmark: it may grow with Dynamic Type, not crowd the bar. */}
-      <Text
-        allowFontScaling={props.allowFontScaling}
-        maxFontSizeMultiplier={BRAND_MAX_FONT_SCALE}
-        className="font-t3-medium text-foreground-muted"
-        style={{ fontSize: 21 * scale, letterSpacing: -0.5 * scale }}
-      >
-        {WORDMARK_SUFFIX}
-      </Text>
+      {isUniversalKiBuild ? (
+        // The dotted UKI, as on the PC (pixelWordmarkSvg, 160 x 70).
+        <Image
+          source={require("../../assets/universalki/uki-wordmark.png")}
+          accessibilityIgnoresInvertColors
+          resizeMode="contain"
+          style={{ width: Math.round(48 * scale), height: Math.round(21 * scale) }}
+        />
+      ) : (
+        <>
+          <T3Wordmark colorClassName="accent-icon" height={Math.round(15 * scale)} />
+          {/* A logo beside a fixed-size wordmark: it may grow with Dynamic Type, not crowd the bar. */}
+          <Text
+            allowFontScaling={props.allowFontScaling}
+            maxFontSizeMultiplier={BRAND_MAX_FONT_SCALE}
+            className="font-t3-medium text-foreground-muted"
+            style={{ fontSize: 21 * scale, letterSpacing: -0.5 * scale }}
+          >
+            {WORDMARK_SUFFIX}
+          </Text>
+        </>
+      )}
       {showStage ? (
         <View
           className="rounded-full bg-subtle px-1.5 py-0.5"

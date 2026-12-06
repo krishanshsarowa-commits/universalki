@@ -18,7 +18,10 @@ import {
   DEFAULT_CLIENT_SETTINGS,
 } from "@t3tools/contracts";
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
+
 import * as DesktopAssets from "../app/DesktopAssets.ts";
+import { runsInBackground, START_HIDDEN_ARGUMENT } from "../app/DesktopAutostart.ts";
 import * as DesktopClerk from "../app/DesktopClerk.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopPrimaryPaste from "../app/DesktopPrimaryPaste.ts";
@@ -417,8 +420,34 @@ export const make = Effect.gen(function* () {
   const runPromise = Effect.runPromiseWith(context);
   const mainWindowMutex = yield* Semaphore.make(1);
   const pendingMainReveals = new WeakMap<Electron.BrowserWindow, Effect.Effect<void>>();
+  // A login item starts the app with no window showing. The first thing that asks for one ends this.
+  let holdFirstReveal =
+    runsInBackground(environment.platform) &&
+    (yield* HostProcess.Arguments).includes(START_HIDDEN_ARGUMENT);
   const revealMain = Effect.fn("desktop.window.revealMain")((window: Electron.BrowserWindow) =>
-    Effect.suspend(() => pendingMainReveals.get(window) ?? electronWindow.reveal(window)),
+    Effect.suspend(() => {
+      holdFirstReveal = false;
+      return pendingMainReveals.get(window) ?? electronWindow.reveal(window);
+    }),
+  );
+  const shouldHideOnClose = Effect.gen(function* () {
+    if (!runsInBackground(environment.platform)) return false;
+    if (yield* Ref.get(desktopState.quitting)) return false;
+    return (yield* desktopSettings.get).keepRunningInBackground;
+  });
+  /** Closing used to quit, so the first time it doesn't, say so and say how to get back. */
+  const explainStillRunning = Effect.gen(function* () {
+    if ((yield* desktopSettings.get).backgroundNoticeShown) return;
+    if (!Electron.Notification.isSupported()) return;
+    new Electron.Notification({
+      title: `${DesktopEnvironment.APP_BASE_NAME} is still running`,
+      body: "Your bots and automations keep working. Use the tray icon to open it again or to quit.",
+    }).show();
+    yield* desktopSettings.setBackgroundNoticeShown;
+  }).pipe(
+    Effect.catch((error) =>
+      logWindowWarning("failed to remember the background notice", { message: error.message }),
+    ),
   );
   let flushMainWindowBounds: Effect.Effect<void> = Effect.void;
   let remoteRequestHeaderOwner: Electron.BrowserWindow | null = null;
@@ -494,6 +523,8 @@ export const make = Effect.gen(function* () {
       minWidth: DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.width,
       minHeight: DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.height,
       show: false,
+      // `ready-to-show` won't fire when this is off, and Linux reveals on `did-finish-load` as well.
+      paintWhenInitiallyHidden: !holdFirstReveal,
       autoHideMenuBar: true,
       ...(environment.platform === "darwin" ? { disableAutoHideCursor: true } : {}),
       backgroundColor: getInitialWindowBackgroundColor(shouldUseDarkColors),
@@ -503,7 +534,8 @@ export const make = Effect.gen(function* () {
       webPreferences: {
         preload: environment.preloadPath,
         // Hidden-renderer throttling stalls first paint; re-enable it after the first reveal.
-        backgroundThrottling: false,
+        // Started from a login item, nobody may look for hours, so it's a properly hidden page.
+        backgroundThrottling: holdFirstReveal,
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
@@ -880,8 +912,12 @@ export const make = Effect.gen(function* () {
     window.on("move", scheduleBoundsPersist);
     window.on("maximize", scheduleBoundsPersist);
     window.on("unmaximize", scheduleBoundsPersist);
-    window.on("close", () => {
+    window.on("close", (event) => {
       runFork(flushBoundsPersist);
+      if (!Effect.runSyncWith(context)(shouldHideOnClose)) return;
+      event.preventDefault();
+      window.hide();
+      runFork(explainStillRunning);
     });
 
     if (environment.platform === "darwin") {
@@ -1054,6 +1090,11 @@ export const make = Effect.gen(function* () {
     pendingMainReveals.set(window, revealWhenReady);
     bindFirstRevealTrigger(revealSubscribers, () => {
       rendererReady = true;
+      if (!holdFirstReveal) void runPromise(revealWhenReady);
+    });
+    // Also catches a reveal that didn't come through here, such as a second launch of the app.
+    window.on("show", () => {
+      holdFirstReveal = false;
       void runPromise(revealWhenReady);
     });
 

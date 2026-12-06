@@ -20,6 +20,7 @@ import {
 } from "@t3tools/shared/desktopReadinessProof";
 import { decodeOtlpTraceRecords } from "@t3tools/shared/observability";
 import * as ByteSize from "effect/ByteSize";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -45,6 +46,8 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { OtlpTracer, OtlpSerialization } from "effect/observability";
 
 import * as ServerConfig from "./config.ts";
+import packageJson from "../package.json" with { type: "json" };
+import { universalUpdateDrain } from "./universal/UniversalUpdateDrain.ts";
 import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
 import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
 import { statMediaFile, streamMediaFile, type OpenMediaFile } from "./assets/MediaFile.ts";
@@ -423,6 +426,28 @@ export const layerDesktopReadinessProofRoute = HttpRouter.add(
       return HttpServerResponse.empty({ status: 404 });
     }
     return HttpServerResponse.text(yield* desktopReadinessProof(secret, challenge));
+  }),
+);
+
+// Lightweight non-browser health check used by the local AppImage updater probe & post-swap check.
+export const layerHealthRoute = HttpRouter.add(
+  "GET",
+  "/health",
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    if (request.headers.origin !== undefined) {
+      return HttpServerResponse.empty({ status: 403 });
+    }
+    const now = yield* Clock.currentTimeMillis;
+    return HttpServerResponse.jsonUnsafe(
+      {
+        ok: true,
+        version: packageJson.version,
+        pid: process.pid,
+        draining: universalUpdateDrain.isDraining(now),
+      },
+      { headers: { "cache-control": "no-store" } },
+    );
   }),
 );
 

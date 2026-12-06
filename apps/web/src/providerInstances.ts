@@ -1,3 +1,5 @@
+import { isAssistantProjectId } from "@t3tools/shared/universal/chatWorkspace";
+import { UNIVERSAL_API_DRIVER_KIND } from "@t3tools/client-runtime/provider-clients";
 import { pipe } from "effect/Function";
 import {
   DEFAULT_MODEL_BY_PROVIDER,
@@ -187,16 +189,113 @@ function applyProviderInstanceBranding(
 }
 
 /** Picker order: each driver's default instance first, then its custom instances. */
+type ProviderEntrySettings = Pick<
+  ServerSettings,
+  "providerInstances" | "projectSettingsOverrides"
+> &
+  Partial<Pick<ServerSettings, "universalChatExcludedInstances">>;
+
+/**
+ * The picker for a project. A private chat workspace offers Chat's providers; anything else is
+ * Build, which uses signed-in agents only: an API-key chat has no file or terminal tools.
+ */
 export function providerInstanceEntriesFor(
   providers: ReadonlyArray<ServerProvider>,
-  settings: Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides">,
+  settings: ProviderEntrySettings,
   projectId: ProjectId | null,
 ): ReadonlyArray<ProviderInstanceEntry> {
+  const chat = isAssistantProjectId(projectId);
+  const excluded = new Set<string>(settings.universalChatExcludedInstances ?? []);
   return pipe(
     deriveProviderInstanceEntries(providers),
     (entries) => applyProviderInstanceSettings(entries, settings, projectId),
+    (entries) =>
+      entries.filter((entry) =>
+        chat
+          ? entry.driverKind === UNIVERSAL_API_DRIVER_KIND || !excluded.has(entry.instanceId)
+          : entry.driverKind !== UNIVERSAL_API_DRIVER_KIND,
+      ),
     sortProviderInstanceEntries,
   );
+}
+
+/** Chat's own providers, API keys first, for the start page before a conversation exists. */
+export function chatProviderInstanceEntries(
+  providers: ReadonlyArray<ServerProvider>,
+  settings: ProviderEntrySettings,
+): ReadonlyArray<ProviderInstanceEntry> {
+  const excluded = new Set<string>(settings.universalChatExcludedInstances ?? []);
+  const entries = applyProviderInstanceSettings(
+    deriveProviderInstanceEntries(providers),
+    settings,
+    null,
+  ).filter(
+    (entry) => entry.driverKind === UNIVERSAL_API_DRIVER_KIND || !excluded.has(entry.instanceId),
+  );
+  return sortProviderInstanceEntries(
+    entries.toSorted(
+      (a, b) =>
+        Number(b.driverKind === UNIVERSAL_API_DRIVER_KIND) -
+        Number(a.driverKind === UNIVERSAL_API_DRIVER_KIND),
+    ),
+  );
+}
+
+/** The saved default if it still works, otherwise the first provider that is ready. */
+export function resolveChatModelSelection(
+  providers: ReadonlyArray<ServerProvider>,
+  entries: ReadonlyArray<ProviderInstanceEntry>,
+  saved: ModelSelection | null | undefined,
+): ModelSelection | null {
+  if (saved && entries.some((entry) => entry.instanceId === saved.instanceId)) {
+    const entry = entries.find((candidate) => candidate.instanceId === saved.instanceId);
+    if (entry && isProviderInstancePickerReady(entry)) return saved;
+  }
+  const entry = resolveSelectableProviderInstanceEntry(entries, undefined);
+  const model = entry ? getDefaultProviderInstanceModel(providers, entry.instanceId) : undefined;
+  return entry && model ? { instanceId: entry.instanceId, model } : null;
+}
+
+/** A provider's own default from the models it has listed; none while it hasn't listed any. */
+const listedDefaultModel = (entry: ProviderInstanceEntry): string | undefined =>
+  (
+    entry.models.find((model) => model.isDefault && !model.isCustom) ??
+    entry.models.find((model) => !model.isCustom) ??
+    entry.models[0]
+  )?.slug;
+
+/** Enabled, but not checked yet in this session (OpenCode takes about 30 s to list its models). */
+const isProviderInstanceStarting = (entry: ProviderInstanceEntry): boolean =>
+  entry.enabled && entry.status === "warning";
+
+/**
+ * The starter bot's model; undefined while its provider (or any, with none saved) is still starting.
+ * Then the saved Bots default if ready, else a ready provider's own listed model, never a built-in
+ * stand-in such as OpenCode's `openai/gpt-5`; null if none. `giveUp` ends the wait.
+ */
+export function starterModelSelection(
+  entries: ReadonlyArray<ProviderInstanceEntry>,
+  saved: ModelSelection | null | undefined,
+  giveUp: boolean,
+): ModelSelection | null | undefined {
+  const savedEntry = saved
+    ? entries.find((entry) => entry.instanceId === saved.instanceId)
+    : undefined;
+  if (saved && savedEntry && isProviderInstancePickerReady(savedEntry)) return saved;
+  if (!giveUp) {
+    if (entries.length === 0) return undefined;
+    if (
+      savedEntry ? isProviderInstanceStarting(savedEntry) : entries.some(isProviderInstanceStarting)
+    ) {
+      return undefined;
+    }
+  }
+  for (const entry of entries) {
+    if (!isProviderInstancePickerReady(entry)) continue;
+    const model = listedDefaultModel(entry);
+    if (model) return { instanceId: entry.instanceId, model };
+  }
+  return null;
 }
 
 function sortProviderInstanceEntries(
@@ -265,7 +364,14 @@ export function resolveSelectableProviderInstance(
   instanceId: ProviderInstanceId | undefined,
 ): ProviderInstanceId | undefined {
   const entries = deriveProviderInstanceEntries(providers);
-  return resolveSelectableProviderInstanceEntry(entries, instanceId)?.instanceId;
+  const requested = entries.find((entry) => entry.instanceId === instanceId);
+  // A chat's own API-key provider stays selected there, but it is never a fallback for Build.
+  return resolveSelectableProviderInstanceEntry(
+    requested?.driverKind === UNIVERSAL_API_DRIVER_KIND
+      ? entries
+      : entries.filter((entry) => entry.driverKind !== UNIVERSAL_API_DRIVER_KIND),
+    instanceId,
+  )?.instanceId;
 }
 
 export function resolveDefaultProviderModelSelection(

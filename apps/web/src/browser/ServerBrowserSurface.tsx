@@ -53,6 +53,7 @@ export interface ServerBrowserHandle {
   readonly reload: (options?: { readonly ignoreCache?: boolean }) => void;
   readonly stopLoading: () => void;
   readonly viewport: (setting: PreviewViewportSetting) => void;
+  readonly takeControl: () => void;
   readonly canvas: () => HTMLCanvasElement | null;
 }
 
@@ -159,6 +160,7 @@ export function ServerBrowserSurface(props: {
   readonly onViewport?: (viewport: PreviewStreamViewport) => void;
   readonly onControl?: (control: PreviewStreamControl | null) => void;
   readonly onPopup?: (tabId: string) => void;
+  readonly agentName?: string;
   readonly className?: string;
   readonly pdfUrl?: string | null;
   readonly ref?: Ref<ServerBrowserHandle>;
@@ -175,6 +177,7 @@ export function ServerBrowserSurface(props: {
     onViewport,
     onControl,
     onPopup,
+    agentName,
     className,
     pdfUrl = null,
     ref,
@@ -328,6 +331,7 @@ export function ServerBrowserSurface(props: {
         send({ type: "reload", ...(options?.ignoreCache ? { ignoreCache: true } : {}) }),
       stopLoading: () => send({ type: "stopLoading" }),
       viewport: (setting) => send({ type: "viewport", setting }),
+      takeControl: () => send({ type: "takeControl" }),
       canvas: () => (!pdfUrl && hasFrameRef.current ? canvasRef.current : null),
     }),
     [pdfUrl, send],
@@ -782,23 +786,53 @@ export function ServerBrowserSurface(props: {
     >
       <div
         className={cn(
-          "visible relative z-20 flex shrink-0 items-center justify-between gap-2 border-border bg-background px-2 py-1",
+          "visible relative z-20 flex shrink-0 items-center justify-between gap-2 border-border bg-background px-2.5 py-1.5",
           controlPosition === "bottom" ? "order-last border-t" : "border-b",
         )}
       >
-        <span role="status" className="text-xs text-muted-foreground">
-          {previewStreamControlLabel(control, resolve)}
+        <span
+          role="status"
+          className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground"
+        >
+          <span
+            aria-hidden
+            className={cn(
+              "size-2 shrink-0 rounded-full",
+              control?.controller === "you"
+                ? "bg-success"
+                : control?.controller === "agent"
+                  ? "animate-pulse bg-warning"
+                  : "bg-muted-foreground/40",
+            )}
+          />
+          <span className="truncate">
+            {control?.controller === "you"
+              ? gt("You have control · Click, scroll & type directly")
+              : agentName && control?.canOperate && control.controller === "agent"
+                ? gt("{agent} is driving · Click Take control to sign in or interact", {
+                    agent: agentName,
+                  })
+                : previewStreamControlLabel(control, resolve)}
+          </span>
         </span>
         {control?.canOperate ? (
           <Button
-            variant="outline"
+            variant={control.controller === "you" ? "outline" : "default"}
             size="xs"
             disabled={control.controller === "another-viewer"}
             onClick={() =>
               send({ type: control.controller === "you" ? "releaseControl" : "takeControl" })
             }
           >
-            {control.controller === "you" ? <T>Release control</T> : <T>Take control</T>}
+            {control.controller === "you" ? (
+              agentName ? (
+                gt("Hand back to {agent}", { agent: agentName })
+              ) : (
+                <T>Release control</T>
+              )
+            ) : (
+              <T>Take control</T>
+            )}
           </Button>
         ) : null}
       </div>

@@ -1,5 +1,7 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- seals a test entry as another server would.
+import * as NodeCrypto from "node:crypto";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
@@ -64,7 +66,7 @@ const fakeVault = () => {
     layer: SecretResolver.layer({
       drivers: [driver],
       secretProviders: Effect.succeed({ [vault]: { kind: FAKE_KIND, label: "Vault", config: {} } }),
-    }).pipe(Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer))),
+    }).pipe(Layer.provide(Layer.merge(NodeServices.layer, PlatformNodeCrypto.layer))),
   };
 };
 
@@ -76,7 +78,7 @@ const withService = <A, E>(
   }) => Effect.Effect<A, E>,
   options: {
     readonly threadId?: ThreadId;
-    readonly delivery?: "file";
+    readonly delivery?: "file" | "browser";
     readonly fields?: ReadonlyArray<{ readonly name: string; readonly label: string }>;
     readonly directory?: string;
     readonly runStatus?: string;
@@ -94,7 +96,7 @@ const withService = <A, E>(
     let failedRecords = options.failedRecords ?? 0;
     const requestThreadId = options.threadId ?? threadId;
     const layerDependencies = Layer.mergeAll(
-      NodeCrypto.layer,
+      PlatformNodeCrypto.layer,
       NodeServices.layer,
       options.resolver ?? fakeVault().layer,
       Layer.succeed(
@@ -216,6 +218,41 @@ it.effect("a saved answer becomes a one-use ref, and the thread only learns it w
       const again = yield* service.consume({ ref, projectId }).pipe(Effect.flip);
       assert.include(again.message, "already used");
     }),
+  ),
+);
+
+it.effect("a browser password is one-use and bound to its thread and HTTPS origin", () =>
+  withService(
+    ({ service }) =>
+      Effect.gen(function* () {
+        yield* service.answer({
+          threadId,
+          turnItemId,
+          answer: { type: "save", secret: "dummy-password" },
+        });
+        const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+        assert.equal(
+          (yield* service.consume({ ref, projectId }).pipe(Effect.flip)).reason,
+          "ref_unavailable",
+        );
+        const use = (origin: string, thread: ThreadId = threadId) =>
+          service.consumeForBrowser({ ref, threadId: thread, origin });
+        assert.equal(
+          (yield* use("https://other.example").pipe(Effect.flip)).reason,
+          "ref_unavailable",
+        );
+        assert.equal(
+          (yield* use("https://github.com", ThreadId.make("other-thread")).pipe(Effect.flip))
+            .reason,
+          "ref_unavailable",
+        );
+        assert.equal(yield* use("https://github.com"), "dummy-password");
+        assert.equal(
+          (yield* use("https://github.com").pipe(Effect.flip)).reason,
+          "ref_unavailable",
+        );
+      }),
+    { delivery: "browser" },
   ),
 );
 
@@ -692,7 +729,51 @@ it.effect("a secret the card promised to keep from the agent is never written to
       });
       const refused = yield* service.saveToFile({ threadId, turnItemId }).pipe(Effect.flip);
       assert.equal(refused.reason, "not_a_file_request");
-      assert.isTrue(valuesOf(stored).some((value) => value.includes("ghp_secret")));
+      // Still saved for a tool that takes the ref, and sealed on disk.
+      assert.isFalse(valuesOf(stored).some((value) => value.includes("ghp_secret")));
+      const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+      assert.equal(yield* service.consume({ ref, projectId }), "ghp_secret");
+    }),
+  ),
+);
+
+it.effect("keeps a saved value sealed on disk, so reading the store's files never reveals it", () =>
+  withService(({ service, stored }) =>
+    Effect.gen(function* () {
+      yield* service.answer({
+        threadId,
+        turnItemId,
+        answer: { type: "save", secret: "ghp_secret" },
+      });
+      const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+      const name = `secret-request-${ref.slice("secret-ref:".length)}`;
+      const entry = JSON.parse(new TextDecoder().decode(stored.get(name)!)) as Record<
+        string,
+        unknown
+      >;
+      // A full-access agent's commands can read this file (a real bot did, 2026-11-21).
+      assert.notInclude(JSON.stringify(entry), "ghp_secret");
+      assert.notProperty(entry, "value");
+      assert.isString(entry["sealed"]);
+      // As after a restart: sealed by another server's key, it reads as gone and is removed.
+      const otherKey = NodeCrypto.randomBytes(32);
+      const iv = NodeCrypto.randomBytes(12);
+      const cipher = NodeCrypto.createCipheriv("aes-256-gcm", otherKey, iv).setAAD(
+        Buffer.from(name),
+      );
+      const body = Buffer.concat([cipher.update("ghp_secret", "utf8"), cipher.final()]);
+      stored.set(
+        name,
+        new TextEncoder().encode(
+          JSON.stringify({
+            ...entry,
+            sealed: Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64"),
+          }),
+        ),
+      );
+      const unavailable = yield* service.consume({ ref, projectId }).pipe(Effect.flip);
+      assert.equal(unavailable.reason, "ref_unavailable");
+      assert.isFalse(stored.has(name));
     }),
   ),
 );

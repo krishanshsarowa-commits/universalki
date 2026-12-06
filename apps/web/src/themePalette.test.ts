@@ -808,3 +808,19 @@ describe("stored theme preferences", () => {
     invalidateCustomThemes();
   });
 });
+
+it("resolves saved UniversalKi themes with readable opaque working surfaces", () => {
+  for (const id of ["original", "uni-style-1", "uni-style-2", "uni-style-3"]) {
+    const theme = BUILT_IN_THEMES.find((theme) => theme.id === id);
+    expect(theme, id).toBeDefined();
+    for (const colors of [theme!.colors, ...Object.values(theme!.variants ?? {})]) {
+      expect(contrastRatio(colors.text, colors.canvas)).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(colors.terminalForeground, colors.terminalBackground),
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(colors.accentForeground, colors.accent)).toBeGreaterThanOrEqual(4.5);
+      expect(colors.terminalBackground).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(colors.codeBackground).toMatch(/^#[0-9a-f]{6}$/i);
+    }
+  }
+});

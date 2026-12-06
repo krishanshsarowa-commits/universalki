@@ -1,3 +1,4 @@
+import { isAssistantWorkspace } from "@t3tools/shared/universal/chatWorkspace";
 import { pipe } from "effect/Function";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { brokenRuntimeError } from "../../provider/providerCompatibility.ts";
@@ -1731,6 +1732,8 @@ function codexThreadRuntimeParams(input: {
     ...(input.modelSelection === undefined ? {} : { model: input.modelSelection.model }),
     config: {
       ...CODEX_THREAD_CONFIG,
+      // A chat question about today needs today's results, not Codex's cached index.
+      ...(isAssistantWorkspace(input.runtimePolicy?.cwd) ? { web_search: "live" } : {}),
       // One app-server serves many threads, so the id goes in per-thread shell config, not its env.
       ...(input.threadId === null
         ? {}

@@ -47,6 +47,18 @@
       ]
     },
     {
+      "bundles": ["web"],
+      "license": "MIT",
+      "name": "Nyx theme for T3 Code (method of the Orange Galaxy theme)",
+      "sourceUrl": "https://github.com/Deepusleepy/t3-nyx-theme",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2026 Deepusleepy"]
+        }
+      ]
+    },
+    {
       "bundles": ["assets", "desktop", "web"],
       "license": "CC0-1.0",
       "name": "Notification Sound 1 by deadrobotmusic",

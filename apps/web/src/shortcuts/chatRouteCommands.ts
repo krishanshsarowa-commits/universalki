@@ -1,4 +1,5 @@
 import { AuthPreviewOperateScope, type EnvironmentId } from "@t3tools/contracts";
+import { botIdOfProject } from "@t3tools/shared/universal/chatWorkspace";
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 
@@ -24,6 +25,7 @@ import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
 import { readProjects, readThreadShell } from "../state/entities";
+import { readBuildProjects } from "../universal/buildProjects";
 import { defaultProjectFallbackReadyAtom } from "../state/projects";
 import { environmentPresentations } from "../state/presentation";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
@@ -32,6 +34,7 @@ import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../termina
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { resolveThreadRouteTarget } from "../threadRoutes";
 import { useUiStateStore } from "../uiStateStore";
+import { modeForLocation } from "../universal/mode";
 import { type CommandHandler, registerCommands } from "./dispatcher";
 
 const CHAT_ROUTE_ID = "/_chat";
@@ -99,7 +102,7 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
   // Grouped like the sidebar, so the shortcut and the New thread button agree.
   const readProjectGroups = () =>
     buildSidebarProjectSnapshots({
-      projects: readProjects(),
+      projects: readBuildProjects(),
       groupScratchProjects: true,
       settings: selectProjectGroupingSettings(getClientSettings()),
       primaryEnvironmentId: appAtomRegistry.get(primaryEnvironmentIdAtom),
@@ -113,8 +116,33 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
     event.stopPropagation();
   };
 
+  // In Chat and Bots a new thread stays there, instead of a Build draft in a private folder.
+  const startAssistantThread = (): boolean => {
+    const target = readRouteTarget();
+    const threadRef = target?.kind === "server" ? target.threadRef : null;
+    const projectId = threadRef ? readThreadShell(threadRef)?.projectId : null;
+    const mode = modeForLocation({
+      pathname: router.state.location.pathname,
+      threadId: threadRef?.threadId ?? null,
+      projectId,
+      lastMode: "build",
+    });
+    if (mode === "chat") {
+      void router.navigate({ to: "/universal/$section", params: { section: "chat" } });
+      return true;
+    }
+    if (mode === "bots") {
+      const routeParams = router.state.matches.at(-1)?.params as { botId?: string } | undefined;
+      const botId = botIdOfProject(projectId) ?? routeParams?.botId;
+      void router.navigate(botId ? { to: "/bots/$botId", params: { botId } } : { to: "/bots" });
+      return true;
+    }
+    return false;
+  };
+
   const startNewLocal: CommandHandler = (event) => {
     claim(event);
+    if (startAssistantThread()) return;
     // With no current or open project, such as when every project is archived, pick one.
     void startNewThreadFromContext(readThreadContext()).then((started) => {
       if (!started) openCommandPalette({ open: "new-thread-in" });
@@ -149,6 +177,10 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
         void scratch.startScratchThread(environmentId);
       },
       "chat.new": (event) => {
+        if (startAssistantThread()) {
+          claim(event);
+          return;
+        }
         const groups = readProjectGroups();
         if (
           !shouldCreateNewThreadInCurrentProject(

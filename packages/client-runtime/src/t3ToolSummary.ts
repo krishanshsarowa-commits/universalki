@@ -1835,6 +1835,54 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "bot-list": {
+      label = done ? resolve(msg("Listed bots")) : resolve(msg("Tried to list bots"));
+      break;
+    }
+    case "bot-handoff": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg("{count, plural, one {Handed off to a bot} other {Handed off to {count} bots}}", {
+              count,
+            }),
+          )
+        : resolve(
+            msg(
+              "{count, plural, one {Tried to hand off to a bot} other {Tried to hand off to {count} bots}}",
+              { count },
+            ),
+          );
+      break;
+    }
+    case "bot-design-guide": {
+      label = done
+        ? resolve(msg("Read bot design guide"))
+        : resolve(msg("Tried to read bot design guide"));
+      break;
+    }
+    case "bot-create": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg("{count, plural, one {Proposed a new bot} other {Proposed {count} new bots}}", {
+              count,
+            }),
+          )
+        : resolve(
+            msg(
+              "{count, plural, one {Tried to propose a new bot} other {Tried to propose {count} new bots}}",
+              { count },
+            ),
+          );
+      break;
+    }
+    case "fleet-inspect": {
+      label = done
+        ? resolve(msg("Inspected bot fleet"))
+        : resolve(msg("Tried to inspect bot fleet"));
+      break;
+    }
   }
   return { label, failedCount };
 }

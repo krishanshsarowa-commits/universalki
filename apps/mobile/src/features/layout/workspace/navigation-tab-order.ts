@@ -1,9 +1,26 @@
 import { msg } from "gt-react-native";
 
-export const NAVIGATION_TAB_ORDER = ["threads", "pullRequests", "issues", "usage"] as const;
+import { isUniversalKiBuild } from "../../../universal/universalBuild";
+
+const ALL_NAVIGATION_TABS = [
+  "waiting",
+  "threads",
+  "bots",
+  "pullRequests",
+  "issues",
+  "usage",
+] as const;
+type ListedTab = (typeof ALL_NAVIGATION_TABS)[number];
 /** Built, but left out of the tab bar while workflows are a soft launch on web. */
 type UnlistedTab = "workflows";
-export type NavigationTab = (typeof NAVIGATION_TAB_ORDER)[number] | UnlistedTab;
+export type NavigationTab = ListedTab | UnlistedTab;
+/**
+ * UniversalKi puts Waiting first and Bots after Threads, so Usage moves into Settings; T3's own
+ * variants keep upstream's four.
+ */
+export const NAVIGATION_TAB_ORDER: ReadonlyArray<ListedTab> = isUniversalKiBuild
+  ? ALL_NAVIGATION_TABS
+  : ["threads", "pullRequests", "issues", "usage"];
 
 const SHARED_SLOT_TABS = ["pullRequests", "issues"] as const;
 export type SharedSlotTab = (typeof SHARED_SLOT_TABS)[number];
@@ -28,7 +45,9 @@ export function navigationCustomizationAvailable(
 }
 
 export const NAVIGATION_TAB_LABELS: Readonly<Record<NavigationTab, string>> = {
+  waiting: msg("Waiting", { $context: "navigation tab, what is waiting for you" }),
   threads: msg("Threads", { $context: "navigation tab, list of chat threads" }),
+  bots: msg("Bots", { $context: "navigation tab, your bots and channels" }),
   pullRequests: msg("Pulls", { $context: "navigation tab, pull requests" }),
   issues: msg("Issues", { $context: "navigation tab, issues from an issue tracker" }),
   workflows: msg("Workflows", { $context: "navigation tab, durable workflow runs" }),
@@ -42,7 +61,11 @@ function isNavigationTab(value: unknown): value is NavigationTab {
 /** Complete older preferences without losing their order or retaining removed sections. */
 export function resolveNavigationTabOrder(saved?: readonly unknown[]): readonly NavigationTab[] {
   if (!saved?.length) return NAVIGATION_TAB_ORDER;
-  return [...new Set([...saved.filter(isNavigationTab), ...NAVIGATION_TAB_ORDER])];
+  const known = saved.filter(isNavigationTab);
+  // An order saved before UniversalKi had Waiting still gets it first, as a new install does.
+  const first: readonly NavigationTab[] =
+    isUniversalKiBuild && !known.includes("waiting") ? ["waiting"] : [];
+  return [...new Set([...first, ...known, ...NAVIGATION_TAB_ORDER])];
 }
 
 export function moveNavigationTab(

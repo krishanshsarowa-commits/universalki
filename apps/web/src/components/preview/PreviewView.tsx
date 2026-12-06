@@ -96,7 +96,10 @@ import {
   useDesktopLoadsLoopback,
   useRendersServerTabNatively,
 } from "~/browser/previewRuntime";
+import { isBotId } from "@t3tools/shared/universal/chatWorkspace";
 import { ServerBrowserSurface, type ServerBrowserHandle } from "~/browser/ServerBrowserSurface";
+import { useBots } from "~/universal/bots/useBots";
+import { ShowMeBar } from "~/universal/bots/ShowMeBar";
 import { cn } from "~/lib/utils";
 import { useBrowserSurfaceStore } from "~/browser/browserSurfaceStore";
 import { usePreviewSession } from "./usePreviewSession";
@@ -130,9 +133,10 @@ function previewProfileName(
   profileId: string,
   resolve: MessageResolver,
 ): string {
-  return (
-    profiles.find((profile) => profile.id === profileId)?.name ?? resolve(msg("Removed profile"))
-  );
+  const named = profiles.find((profile) => profile.id === profileId)?.name;
+  if (named) return named;
+  // A UniversalKi bot's browser has a profile of its own, named after no saved profile.
+  return isBotId(profileId) ? resolve(msg("Bot's own profile")) : resolve(msg("Removed profile"));
 }
 
 const localApi = typeof window === "undefined" ? null : ensureLocalApi();
@@ -277,7 +281,13 @@ export function PreviewView({
   const browserDefaults = useBrowserDefaults();
   // IPC interprets undefined profile ids as all profiles.
   const activeProfileId = snapshot?.profileId ?? DEFAULT_BROWSER_PROFILE_ID;
-  const activeProfileName = previewProfileName(browserDefaults.profiles, activeProfileId, messages);
+  const activeBotProfileId = isBotId(activeProfileId) ? activeProfileId : null;
+  const botOwner = useBots(activeBotProfileId ? threadRef.environmentId : null).bots.find(
+    (bot) => bot.id === activeBotProfileId,
+  );
+  const activeProfileName = botOwner
+    ? `${botOwner.name}'s browser`
+    : previewProfileName(browserDefaults.profiles, activeProfileId, messages);
   const panelRect = useBrowserSurfaceStore((state) =>
     runtimeTabId ? (state.byTabId[runtimeTabId]?.rect ?? null) : null,
   );
@@ -1111,6 +1121,17 @@ export function PreviewView({
         }
       />
 
+      {botOwner && serverOwnsRendering && snapshot && !showEmptyState ? (
+        <ShowMeBar
+          key={snapshot.tabId}
+          environmentId={threadRef.environmentId}
+          threadId={threadRef.threadId}
+          tabId={snapshot.tabId}
+          bot={botOwner}
+          onTakeControl={isServerTab ? () => serverSurfaceRef.current?.takeControl() : undefined}
+        />
+      ) : null}
+
       <div ref={serverBodyRef} className="relative min-h-0 flex-1 overflow-hidden">
         {runtimeTabId && snapshot && isServerTab ? (
           <>
@@ -1144,6 +1165,7 @@ export function PreviewView({
                 environmentId={threadRef.environmentId}
                 threadId={threadRef.threadId}
                 tabId={snapshot.tabId}
+                {...(botOwner ? { agentName: botOwner.name } : {})}
                 pdfUrl={
                   navStatus._tag === "Success"
                     ? previewPdfAssetUrl(url, environmentHttpBaseUrl)
@@ -1174,7 +1196,7 @@ export function PreviewView({
           ) : (
             <div className="flex h-full items-center justify-center p-8 text-center">
               <p className="max-w-sm text-sm text-muted-foreground">
-                <T>This tab is open in the T3 Code desktop app.</T>
+                <T>This tab is open in the UniversalKi desktop app.</T>
               </p>
             </div>
           )

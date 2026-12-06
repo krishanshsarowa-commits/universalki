@@ -15,6 +15,8 @@ import { compareSemverVersions } from "@t3tools/shared/semver";
 import { msg } from "gt-react-native";
 import * as Schema from "effect/Schema";
 
+import { canCheckEnvironmentReleases } from "../../universal/releaseInfo";
+import { isUniversalKiBuild } from "../../universal/universalBuild";
 import { m } from "../../i18n/messages";
 
 export function canMaintainEnvironment(session: AuthSessionState | null, connected: boolean) {
@@ -67,6 +69,8 @@ async function fetchReleases(url: string, accept: string, signal: AbortSignal) {
 }
 
 export async function findEnvironmentUpdate(currentVersion: string, signal: AbortSignal) {
+  // UniversalKi PCs update from local UniversalKi desktop packages, never T3 Code's GitHub repo.
+  if (!canCheckEnvironmentReleases(isUniversalKiBuild)) return null;
   const channel = cliReleaseChannelOf(currentVersion);
   // Public release pages avoid the anonymous API quota shared by devices on the same network.
   const response = await fetchReleases(

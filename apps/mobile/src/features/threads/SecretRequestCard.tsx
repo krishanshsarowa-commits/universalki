@@ -25,7 +25,7 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
-import { View, type ColorValue } from "react-native";
+import { View, type ColorValue, type GestureResponderEvent } from "react-native";
 
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
@@ -37,8 +37,13 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { Button } from "../../components/ui/Button";
 import { Chip } from "../../components/ui/Chip";
+import { isUniversalKiBuild } from "../../universal/universalBuild";
+import { answerOnTailnet } from "../../universal/secretAnswer";
 
 const LOCK_SYMBOL: AppSymbolName = { ios: "lock", android: "lock" };
+// The thread treats a tap in its feed as a tap away from the composer, which on Android hides the
+// keyboard this field just opened; the field's own taps stay with the field.
+const keepTapInField = (event: GestureResponderEvent) => event.stopPropagation();
 const PRIVATE_SYMBOL: AppSymbolName = { ios: "checkmark.shield", android: "lock" };
 const NO_SOURCES: ReadonlyArray<SecretRequestSource> = [];
 
@@ -90,6 +95,10 @@ function PendingSecretRequestForm(props: {
     reportFailure: false,
     reportDefect: false,
   });
+  const answerSecurely = useAtomCommand(answerOnTailnet, {
+    reportFailure: false,
+    reportDefect: false,
+  });
   const inputs = secretRequestInputs(item, m);
   const multiple = item.fields !== undefined;
   const config = useAtomValue(serverEnvironment.configValueAtom(props.environmentId));
@@ -120,7 +129,8 @@ function PendingSecretRequestForm(props: {
     // password, so the card is emptied before it closes; a failed answer puts the values back.
     const typed = reply.type === "save" ? reply.values : values;
     setValues({});
-    const result = await answer({ environmentId: props.environmentId, input }).finally(() => {
+    const submit = isUniversalKiBuild && input.answer.type !== "decline" ? answerSecurely : answer;
+    const result = await submit({ environmentId: props.environmentId, input }).finally(() => {
       inFlight.current = false;
       setSubmitting(false);
     });
@@ -201,63 +211,67 @@ function PendingSecretRequestForm(props: {
           ))}
         </View>
       ) : null}
-      {source === null ? (
-        inputs.map((input, index) => {
-          const last = index === inputs.length - 1;
-          const field = (
-            <SecretTextInput
-              key={input.key}
-              // A single input is labelled by the card title.
-              accessibilityLabel={multiple ? input.label : item.label}
-              secret={input.secret}
-              onMount={(handle) => {
-                inputRefs.current[index] = handle;
-              }}
-              placeholder={input.placeholder}
-              value={secretRequestValue(values, input.key)}
-              onChangeText={(value) => setValues((current) => ({ ...current, [input.key]: value }))}
-              editable={!submitting}
-              returnKeyType={last ? "done" : "next"}
-              onSubmitEditing={(value) =>
-                last
-                  ? save({ ...values, [input.key]: value })
-                  : inputRefs.current[index + 1]?.focus()
-              }
-            />
-          );
-          return multiple ? (
-            <View key={input.key} className="gap-1.5">
-              <Text className="font-t3-medium text-sm text-foreground-muted">{input.label}</Text>
-              {field}
-            </View>
-          ) : (
-            field
-          );
-        })
-      ) : (
-        <TextInput
-          key={source.id}
-          accessibilityLabel={gt("{label} reference in {source}", {
-            label: item.label,
-            source: source.label,
-          })}
-          placeholder={source.referencePlaceholder}
-          value={reference}
-          onChangeText={(next) => {
-            setReference(next);
-            setError(null);
-          }}
-          editable={!submitting}
-          autoCorrect={false}
-          autoCapitalize="none"
-          autoComplete="off"
-          textContentType="none"
-          importantForAutofill="no"
-          spellCheck={false}
-          returnKeyType="done"
-          onSubmitEditing={() => save(values)}
-        />
-      )}
+      <View onTouchStart={keepTapInField} onTouchEnd={keepTapInField}>
+        {source === null ? (
+          inputs.map((input, index) => {
+            const last = index === inputs.length - 1;
+            const field = (
+              <SecretTextInput
+                key={input.key}
+                // A single input is labelled by the card title.
+                accessibilityLabel={multiple ? input.label : item.label}
+                secret={input.secret}
+                onMount={(handle) => {
+                  inputRefs.current[index] = handle;
+                }}
+                placeholder={input.placeholder}
+                value={secretRequestValue(values, input.key)}
+                onChangeText={(value) =>
+                  setValues((current) => ({ ...current, [input.key]: value }))
+                }
+                editable={!submitting}
+                returnKeyType={last ? "done" : "next"}
+                onSubmitEditing={(value) =>
+                  last
+                    ? save({ ...values, [input.key]: value })
+                    : inputRefs.current[index + 1]?.focus()
+                }
+              />
+            );
+            return multiple ? (
+              <View key={input.key} className="gap-1.5">
+                <Text className="font-t3-medium text-sm text-foreground-muted">{input.label}</Text>
+                {field}
+              </View>
+            ) : (
+              field
+            );
+          })
+        ) : (
+          <TextInput
+            key={source.id}
+            accessibilityLabel={gt("{label} reference in {source}", {
+              label: item.label,
+              source: source.label,
+            })}
+            placeholder={source.referencePlaceholder}
+            value={reference}
+            onChangeText={(next) => {
+              setReference(next);
+              setError(null);
+            }}
+            editable={!submitting}
+            autoCorrect={false}
+            autoCapitalize="none"
+            autoComplete="off"
+            textContentType="none"
+            importantForAutofill="no"
+            spellCheck={false}
+            returnKeyType="done"
+            onSubmitEditing={() => save(values)}
+          />
+        )}
+      </View>
       {error !== null ? (
         <Text
           accessibilityRole="alert"
@@ -283,7 +297,9 @@ function PendingSecretRequestForm(props: {
             type="monochrome"
           />
           <Text className="flex-1 font-sans text-xs text-foreground-muted">
-            {secretRequestPrivacyNote(item, m)}
+            {isUniversalKiBuild
+              ? `${gt("Sends to your PC only over Tailscale HTTPS.")} ${secretRequestPrivacyNote(item, m)}`
+              : secretRequestPrivacyNote(item, m)}
           </Text>
         </View>
         <Button

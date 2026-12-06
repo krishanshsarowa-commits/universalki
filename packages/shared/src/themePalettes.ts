@@ -1,4 +1,21 @@
-export const BUILT_IN_THEME_IDS = ["t3-chat", "grove", "ocean", "ember", "iris"] as const;
+import {
+  ORANGE_GALAXY_COLORS,
+  ORANGE_GALAXY_CSS,
+  ORANGE_GALAXY_THEME_ID,
+} from "./universal/orangeGalaxyTheme.ts";
+
+export const BUILT_IN_THEME_IDS = [
+  ORANGE_GALAXY_THEME_ID,
+  "original",
+  "uni-style-1",
+  "uni-style-2",
+  "uni-style-3",
+  "t3-chat",
+  "grove",
+  "ocean",
+  "ember",
+  "iris",
+] as const;
 
 export const MOBILE_DEFAULT_THEME_ID = "t3-code";
 
@@ -910,7 +927,169 @@ export const IRIS_THEME: ThemeDefinition = {
   sidebarArtwork: true,
 };
 
+// UniversalKi palettes use native roles so editor, terminal, diff and approval surfaces agree.
+function universalColors(
+  base: ThemeColors,
+  canvas: string,
+  surface: string,
+  raised: string,
+  text: string,
+  muted: string,
+  border: string,
+  accent: string,
+  onAccent: string,
+  sidebar: string,
+): ThemeColors {
+  return {
+    ...base,
+    canvas,
+    chrome: canvas,
+    toolbar: canvas,
+    toolbarForeground: text,
+    toolbarBorder: border,
+    toolbarControl: surface,
+    toolbarControlForeground: text,
+    toolbarControlHover: raised,
+    surface,
+    surfaceRaised: raised,
+    surfaceOverlay: surface,
+    text,
+    textMuted: muted,
+    border,
+    input: border,
+    focus: accent,
+    accent,
+    accentForeground: onAccent,
+    secondary: raised,
+    secondaryForeground: text,
+    muted: surface,
+    mutedForeground: muted,
+    placeholder: muted,
+    secondaryLabel: muted,
+    iconMuted: muted,
+    accentSurface: raised,
+    accentSurfaceForeground: text,
+    messageSurface: raised,
+    messageForeground: text,
+    messageAction: accent,
+    messageActionForeground: onAccent,
+    messageActionHover: accent,
+    codeBackground: surface,
+    codeForeground: text,
+    sidebar,
+    sidebarForeground: text,
+    sidebarMutedForeground: muted,
+    sidebarControlSurface: surface,
+    sidebarRowHover: raised,
+    sidebarRowActive: raised,
+    sidebarRowSelected: raised,
+    sidebarBorder: border,
+    terminalBackground: canvas,
+    terminalForeground: text,
+    terminalCursor: accent,
+    terminalSelection: raised,
+    terminalScrollbar: border,
+    terminalScrollbarHover: muted,
+  };
+}
+const ORIGINAL_LIGHT = universalColors(
+  T3_CODE_LIGHT_THEME_COLORS,
+  "#ffffff",
+  "#f7f7f6",
+  "#f0efed",
+  "#141312",
+  "#57534e",
+  "#ddd9d4",
+  "#b45309",
+  "#ffffff",
+  "#f7f6f4",
+);
+const ORIGINAL_DARK = universalColors(
+  T3_CODE_DARK_THEME_COLORS,
+  "#151412",
+  "#1d1b18",
+  "#262320",
+  "#f2efea",
+  "#a8a29a",
+  "#37332e",
+  "#f59e0b",
+  "#20180b",
+  "#100f0d",
+);
+export const ORIGINAL_THEME: ThemeDefinition = {
+  id: "original",
+  label: "Original",
+  appearance: "light",
+  colors: ORIGINAL_LIGHT,
+  variants: { dark: ORIGINAL_DARK },
+};
+export const UNI_STYLE_1_THEME: ThemeDefinition = {
+  id: "uni-style-1",
+  label: "UNI style 1",
+  appearance: "dark",
+  colors: universalColors(
+    T3_CODE_DARK_THEME_COLORS,
+    "#0a0d12",
+    "#171c24",
+    "#262c35",
+    "#f5f6f8",
+    "#bcc1ca",
+    "#343b46",
+    "#f8b285",
+    "#29180f",
+    "#0e131b",
+  ),
+};
+export const UNI_STYLE_2_THEME: ThemeDefinition = {
+  id: "uni-style-2",
+  label: "UNI style 2",
+  appearance: "dark",
+  colors: universalColors(
+    T3_CODE_DARK_THEME_COLORS,
+    "#060b13",
+    "#101b2b",
+    "#1b2a3c",
+    "#f4f7ff",
+    "#b8c4d6",
+    "#2e3e54",
+    "#e8d1cb",
+    "#15131b",
+    "#080f1c",
+  ),
+};
+export const UNI_STYLE_3_THEME: ThemeDefinition = {
+  id: "uni-style-3",
+  label: "UNI style 3",
+  appearance: "dark",
+  colors: universalColors(
+    T3_CODE_DARK_THEME_COLORS,
+    "#000000",
+    "#111111",
+    "#252525",
+    "#ffffff",
+    "#b7b7b7",
+    "#383838",
+    "#e7e7e7",
+    "#111111",
+    "#080808",
+  ),
+};
+
+// UniversalKi's default: dark only, so the app stays dark while it is chosen.
+export const ORANGE_GALAXY_THEME: ThemeDefinition = {
+  id: ORANGE_GALAXY_THEME_ID,
+  label: "Orange Galaxy",
+  appearance: "dark",
+  colors: { ...T3_CODE_DARK_THEME_COLORS, ...ORANGE_GALAXY_COLORS },
+  css: ORANGE_GALAXY_CSS,
+};
+
 export const BUILT_IN_THEMES: ReadonlyArray<ThemeDefinition> = [
+  ORANGE_GALAXY_THEME,
+  ORIGINAL_THEME,
+  UNI_STYLE_1_THEME,
+  UNI_STYLE_2_THEME,
+  UNI_STYLE_3_THEME,
   T3_CHAT_THEME,
   GROVE_THEME,
   OCEAN_THEME,

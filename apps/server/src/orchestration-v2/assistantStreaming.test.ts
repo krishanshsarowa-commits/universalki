@@ -205,6 +205,24 @@ it.each<{ readonly name: string; readonly mode?: "turn"; readonly steps: Readonl
   }
 });
 
+it("shows words as they arrive in live mode, at a pace the screen can use", () => {
+  const filter = makeAssistantStreamingFilter("live", 800);
+  const show = (text: string, at: number, streaming = true) =>
+    shown(filter.filter(snapshot("m", text, streaming), at));
+  expect(show("Hello", 1000)).toBe("Hello");
+  expect(show("Hello wor", 1010)).toBeNull();
+  expect(show("Hello world", 1100)).toBe("Hello world");
+  expect(show("Hello world.", 1105)).toBeNull();
+  // Text held back by the pace limit still shows once the message goes quiet.
+  assert.deepEqual(filter.takeIdleFlushes(1905).map(shown), ["Hello world."]);
+  expect(show("Hello world.", 1906, false)).toBe("Hello world.");
+});
+
+it("keeps paragraph mode unchanged for Build", () => {
+  const filter = makeAssistantStreamingFilter("paragraph");
+  expect(shown(filter.filter(snapshot("m", "No paragraph break yet", true), 1000))).toBeNull();
+});
+
 it("scans each streamed line once while a long code fence is still open", () => {
   const filter = makeAssistantStreamingFilter("paragraph", 800);
   const lineCount = 400;

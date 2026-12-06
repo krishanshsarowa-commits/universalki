@@ -18,6 +18,7 @@ import {
   type ResolvedAppearance,
 } from "../../../lib/appearancePreferences";
 import { appAtomRegistry } from "../../../state/atom-registry";
+import { withUniversalKiAppearanceDefaults } from "../../../universal/universalBuild";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/preferences";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import type { Preferences } from "../../../persistence/mobile-preferences";
@@ -34,6 +35,8 @@ import {
   createMobileThemeSelectionPatch,
   normalizeMobileThemeMode,
   resolveMobileThemeIds,
+  resolveShownMobileTheme,
+  shownMobileThemeAppearance,
   type MobileThemeAppearance,
   type MobileThemeId,
   type MobileThemeIds,
@@ -78,7 +81,10 @@ interface AppearancePreferencesContextValue {
 const AppearancePreferencesContext = createContext<AppearancePreferencesContextValue | null>(null);
 
 function storedPreferencesOf<E>(result: AsyncResult.AsyncResult<Preferences, E>) {
-  return AsyncResult.isSuccess(result) ? result.value : null;
+  // A UniversalKi build starts on Orange Galaxy, dark, until something is saved.
+  return (
+    withUniversalKiAppearanceDefaults(AsyncResult.isSuccess(result) ? result.value : null) ?? null
+  );
 }
 
 /**
@@ -122,8 +128,10 @@ function resolveThemeVariablesByAppearance(
 /** The appearance whose theme is on screen, read from the native scheme. */
 export function resolveThemeAppearance(stored: Preferences | null): MobileThemeAppearance {
   const themeMode = normalizeMobileThemeMode(stored?.themeMode);
-  if (themeMode !== "system") return themeMode;
-  return Appearance.getColorScheme() === "dark" ? "dark" : "light";
+  const requested =
+    themeMode !== "system" ? themeMode : Appearance.getColorScheme() === "dark" ? "dark" : "light";
+  // A dark-only theme stays dark in light mode.
+  return resolveShownMobileTheme(resolveMobileThemeIds(stored ?? {}), requested).appearance;
 }
 
 function runtimeStateFor(stored: Preferences | null): MobileThemeRuntimeState {
@@ -190,9 +198,7 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const systemColorScheme = useColorScheme() === "dark" ? "dark" : "light";
-  const storedPreferences = AsyncResult.isSuccess(preferencesResult)
-    ? preferencesResult.value
-    : null;
+  const storedPreferences = storedPreferencesOf(preferencesResult);
   const preferences = useMemo(
     () => resolveAppearancePreferences(storedPreferences),
     [storedPreferences],
@@ -203,12 +209,18 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
     process.env.EXPO_PUBLIC_T3_FLOATING_TABS === "1",
   );
   const themeMode = normalizeMobileThemeMode(storedPreferences?.themeMode);
-  const themeAppearance = themeMode === "system" ? systemColorScheme : themeMode;
-  const resolvedThemeIds = resolveMobileThemeIds(storedPreferences ?? {});
-  const themeIds = useMemo<MobileThemeIds>(
-    () => ({ light: resolvedThemeIds.light, dark: resolvedThemeIds.dark }),
-    [resolvedThemeIds.dark, resolvedThemeIds.light],
-  );
+  const requestedAppearance = themeMode === "system" ? systemColorScheme : themeMode;
+  // A dark-only theme (Orange Galaxy) stays dark whatever the mode asks for, as on the PC, and is
+  // then the theme for both appearances (resolveShownMobileTheme, written out here so the React
+  // Compiler can keep this provider's memoization).
+  const storedThemeIds = resolveMobileThemeIds(storedPreferences ?? {});
+  const requestedThemeId = storedThemeIds[requestedAppearance];
+  const themeAppearance = shownMobileThemeAppearance(requestedThemeId, requestedAppearance);
+  const keepsOwnAppearance = themeAppearance !== requestedAppearance;
+  // Not a manual useMemo: the React Compiler memoizes this object on the same inputs.
+  const themeIds: MobileThemeIds = keepsOwnAppearance
+    ? { light: requestedThemeId, dark: requestedThemeId }
+    : { light: storedThemeIds.light, dark: storedThemeIds.dark };
   const themeId = themeIds[themeAppearance];
   const systemColorsActive = themeId === "material-you" && isSystemColorsAvailable;
   const systemColorPalettes = useAtomValue(systemColorPalettesAtom);
@@ -256,8 +268,13 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
     if (value === "system") {
       Appearance.setColorScheme("unspecified");
     }
-    const nextAppearance =
+    const requestedAppearance =
       value === "system" ? (Appearance.getColorScheme() === "dark" ? "dark" : "light") : value;
+    // A dark-only theme stays dark whatever mode is picked.
+    const nextAppearance = resolveShownMobileTheme(
+      resolveMobileThemeIds(storedPreferencesOf(appAtomRegistry.get(mobilePreferencesAtom)) ?? {}),
+      requestedAppearance,
+    ).appearance;
     const next = {
       ...current,
       themeAppearance: nextAppearance,

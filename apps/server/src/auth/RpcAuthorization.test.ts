@@ -40,6 +40,12 @@ import {
 import * as RpcAuthorization from "./RpcAuthorization.ts";
 
 describe("RPC authorization scopes", () => {
+  it("protects UniversalKi approval and migration writes separately from record reads", () => {
+    expect(requiredScopeForRpcMethod("universal.remove")).toBe(AuthOrchestrationOperateScope);
+    expect(requiredScopeForRpcMethod("universal.decide")).toBe(AuthOrchestrationOperateScope);
+    expect(requiredScopeForRpcMethod("universal.import")).toBe(AuthSettingsWriteScope);
+    expect(requiredScopeForRpcMethod("universal.list")).toBe(AuthOrchestrationReadScope);
+  });
   it("declares exactly one scope for every RPC in the server group", () => {
     expect(new Set(Object.keys(RPC_REQUIRED_SCOPES))).toEqual(new Set(WsRpcGroup.requests.keys()));
   });

@@ -14,6 +14,14 @@ import { useAndroidControlSizing } from "./ui/useAndroidControlSizing";
 import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
 import { resolveScaledTextRole } from "../lib/appearancePreferences";
 
+// UniversalKi: the Bots tab reuses this button as "New bot" with a plus.
+const FAB_ICONS = {
+  compose: require("../../assets/icons/compose.xml"),
+  plus: require("../../assets/icons/plus.xml"),
+} as const;
+
+export type ScrollComposeButtonIcon = keyof typeof FAB_ICONS;
+
 /** Keep the animated width and icon positioning entirely inside Compose, not Yoga. */
 export function ScrollComposeButton(props: {
   readonly expanded: boolean;
@@ -21,8 +29,13 @@ export function ScrollComposeButton(props: {
   readonly size?: number;
   readonly className?: string;
   readonly style?: StyleProp<ViewStyle>;
+  /** Defaults to "New thread". */
+  readonly label?: string;
+  /** Defaults to the compose pencil. */
+  readonly icon?: ScrollComposeButtonIcon;
 }) {
   const gt = useGT();
+  const label = props.label ?? gt("New thread");
   const { appearance, themeVariables: colors } = useAppearancePreferences();
   const typography = resolveScaledTextRole("footnote", appearance.baseFontSize);
   const { iconSize, fabSize: scaledFabSize } = useAndroidControlSizing();
@@ -66,7 +79,7 @@ export function ScrollComposeButton(props: {
               <ExtendedFloatingActionButton.Icon>
                 <Box modifiers={[size(nativeIconSize, nativeIconSize)]}>
                   <Icon
-                    source={require("../../assets/icons/compose.xml")}
+                    source={FAB_ICONS[props.icon ?? "compose"]}
                     size={nativeIconSize}
                     tint={colors["--color-primary-foreground"]}
                   />
@@ -81,7 +94,7 @@ export function ScrollComposeButton(props: {
                     fontWeight: "500",
                   }}
                 >
-                  {gt("New thread")}
+                  {label}
                 </Text>
               </ExtendedFloatingActionButton.Text>
             </ExtendedFloatingActionButton>
@@ -92,7 +105,7 @@ export function ScrollComposeButton(props: {
       <Pressable
         onPress={props.onPress}
         accessibilityRole="button"
-        accessibilityLabel={gt("New thread")}
+        accessibilityLabel={label}
         android_ripple={{ foreground: true }}
         style={{
           position: "absolute",

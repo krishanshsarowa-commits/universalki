@@ -1851,6 +1851,9 @@ function secretRequestAsPendingInput(
     createdAt: item.startedAt ?? item.updatedAt,
     blocking: true,
     userOnly: true,
+    ...(item.type === "secret_request"
+      ? { secretRequest: { label: item.label, reason: item.reason } }
+      : {}),
   };
 }
 

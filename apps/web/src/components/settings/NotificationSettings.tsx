@@ -13,24 +13,29 @@ import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 
-export function NotificationSettings() {
+function NotificationModeRow({
+  searchId,
+  label,
+  description,
+  settingKey,
+}: {
+  searchId: "thread-notifications" | "bot-notifications";
+  label: string;
+  description: string;
+  settingKey: "notificationMode" | "botNotificationMode";
+}) {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
   const m = useMessages();
-  const mode = useScopedSettings((settings) => settings.notificationMode);
+  const mode = useScopedSettings((settings) => settings[settingKey]);
   const updateSettings = useUpdateScopedSettings();
   const [permissionMessage, setPermissionMessage] = useState<string | null>(null);
   const [requesting, setRequesting] = useState(false);
 
   return (
     <SettingsRow
-      {...searchableSetting("thread-notifications")}
-      description={
-        permissionMessage ??
-        gt(
-          "System alerts when a thread finishes, fails, or needs input or approval. Applies to this device while T3 Code is open.",
-        )
-      }
+      {...searchableSetting(searchId)}
+      description={permissionMessage ?? description}
       control={
         <Select
           value={mode}
@@ -74,14 +79,10 @@ export function NotificationSettings() {
                 return;
               }
             }
-            updateSettings({ notificationMode: value });
+            updateSettings({ [settingKey]: value });
           }}
         >
-          <SelectTrigger
-            size="sm"
-            className="w-full sm:w-56"
-            aria-label={gt("Thread notifications")}
-          >
+          <SelectTrigger size="sm" className="w-full sm:w-56" aria-label={label}>
             <SelectValue>{m(NOTIFICATION_MODE_LABELS[mode])}</SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
@@ -93,6 +94,34 @@ export function NotificationSettings() {
           </SelectPopup>
         </Select>
       }
+    />
+  );
+}
+
+export function NotificationSettings() {
+  const gt = useGT();
+  return (
+    <NotificationModeRow
+      searchId="thread-notifications"
+      label={gt("Thread notifications")}
+      description={gt(
+        "System alerts when a Build thread finishes, fails, or needs input or approval. Applies to this device while UniversalKi is open.",
+      )}
+      settingKey="notificationMode"
+    />
+  );
+}
+
+export function BotNotificationSettings() {
+  const gt = useGT();
+  return (
+    <NotificationModeRow
+      searchId="bot-notifications"
+      label={gt("Bot notifications")}
+      description={gt(
+        "System alerts when a bot finishes or needs you, even with the window closed. Each bot can turn this off in its Bot settings.",
+      )}
+      settingKey="botNotificationMode"
     />
   );
 }

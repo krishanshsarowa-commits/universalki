@@ -23,6 +23,8 @@ import { fromYaml } from "@t3tools/shared/schemaYaml";
 
 import {
   buildDesktopBundles,
+  BundledPythonSymlinkError,
+  copyBundledPython,
   copyDesktopBuildArtifacts,
   DesktopBuildManifestRestoreError,
   BundleNotSelfContainedError,
@@ -31,6 +33,9 @@ import {
   readWorkspaceConfig,
   createBuildConfig,
   DESKTOP_FILE_EXCLUSIONS,
+  LINUX_BROWSER_SECRET_EXTRA_RESOURCES,
+  resolveDesktopBuildIconAssets,
+  resolveDesktopProductName,
   InvalidMacPasskeyRpDomainError,
   InvalidMacPasskeyPublishableKeyError,
   UnsupportedDesktopBuildArchitectureError,
@@ -568,7 +573,11 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         undefined,
       );
 
-      assert.nestedPropertyVal(linux, "linux.desktop.entry.StartupWMClass", "com.t3tools.T3Code");
+      assert.nestedPropertyVal(
+        linux,
+        "linux.desktop.entry.StartupWMClass",
+        "com.universalki.UCode",
+      );
     }),
   );
 
@@ -600,19 +609,23 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
-  it.effect("names updatable AppImages without a version and apart per channel", () =>
+  // UniversalKi publishes no Linux update feed, so its AppImage keeps the version in its name.
+  it.effect("publishes no Linux update feed and keeps the version in AppImage names", () =>
     Effect.gen(function* () {
-      const appImageName = (version: string) =>
-        createBuildConfig("linux", "AppImage", version, false, false, undefined, undefined).pipe(
-          Effect.map((config) => (config.appImage as { artifactName: string }).artifactName),
+      for (const version of ["0.0.37", "0.0.38-nightly.20261026.3740"]) {
+        const config = yield* createBuildConfig(
+          "linux",
+          "AppImage",
+          version,
+          false,
+          false,
+          undefined,
+          undefined,
         );
-
-      const stable = yield* appImageName("0.0.37");
-      const nightly = yield* appImageName("0.0.38-nightly.20261026.3740");
-
-      assert.notInclude(stable, "${version}");
-      assert.notInclude(nightly, "${version}");
-      assert.notEqual(stable, nightly);
+        assert.isNull(config.publish);
+        assert.isUndefined(config.appImage);
+        assert.equal(config.artifactName, "UniversalKi-${version}-${arch}.${ext}");
+      }
     }).pipe(
       Effect.provide(
         ConfigProvider.layer(
@@ -766,6 +779,101 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         }
       }),
     ),
+  );
+
+  it("uses UniversalKi's own icon on Windows, never the upstream one", () => {
+    const icons = resolveDesktopBuildIconAssets("0.7.2");
+    assert.equal(icons.windowsIconIco, "assets/prod/universalki-windows.ico");
+    assert.equal(icons.linuxIconPng, "assets/prod/universalki.png");
+    assert.equal(resolveDesktopProductName("0.7.2"), "UniversalKi");
+    assert.equal(resolveDesktopProductName("0.29.0-nightly.20261205.1"), "UniversalKi (Nightly)");
+  });
+
+  it.effect(
+    "omits the GitHub update feed for unsigned Windows builds and keeps UniversalKi names in installer.nsh",
+    () =>
+      Effect.gen(function* () {
+        const unsignedWin = yield* createBuildConfig(
+          "win",
+          "nsis",
+          "0.29.0",
+          false,
+          false,
+          undefined,
+          undefined,
+        );
+        assert.isNull(unsignedWin.publish);
+
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const repoRoot = path.join(import.meta.dirname, "..");
+        const nsh = yield* fs.readFileString(
+          path.join(repoRoot, "apps/desktop/resources/installer.nsh"),
+        );
+        assert.include(nsh, "UNIVERSALKI_INSTALL_DIR");
+        assert.include(nsh, "'UniversalKi'");
+        assert.notInclude(nsh, "T3 Code");
+        assert.notInclude(nsh, "T3CODE_INSTALL_DIR");
+      }).pipe(
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnv({ env: { GITHUB_REPOSITORY: "owner/universalki" } }),
+          ),
+        ),
+      ),
+  );
+
+  it("leaves bundled Python out of the archive, since it ships beside it", () => {
+    for (const packagedPath of [
+      "apps/desktop/prod-resources/python",
+      "apps/desktop/prod-resources/python/bin/python3",
+      "apps/desktop/prod-resources/python/lib/python3.12/site-packages/numpy/__init__.py",
+    ]) {
+      assert.isTrue(
+        DESKTOP_FILE_EXCLUSIONS.some((glob) => NodePath.matchesGlob(packagedPath, glob.slice(1))),
+        packagedPath,
+      );
+    }
+    assert.deepInclude(LINUX_BROWSER_SECRET_EXTRA_RESOURCES, {
+      from: "apps/desktop/prod-resources/python",
+      to: "python",
+    });
+  });
+
+  it.effect(
+    "omits bundled Linux Python from extraResources when no staged Python runtime is present",
+    () =>
+      Effect.gen(function* () {
+        const withPython = yield* createBuildConfig(
+          "linux",
+          "AppImage",
+          "0.29.0",
+          false,
+          false,
+          undefined,
+          undefined,
+          false,
+          "x64",
+          true,
+        );
+        const withoutPython = yield* createBuildConfig(
+          "linux",
+          "AppImage",
+          "0.29.0",
+          false,
+          false,
+          undefined,
+          undefined,
+          false,
+          "x64",
+          false,
+        );
+
+        const withResources = withPython.extraResources as ReadonlyArray<{ to?: string }>;
+        const withoutResources = withoutPython.extraResources as ReadonlyArray<{ to?: string }>;
+        assert.isTrue(withResources.some((entry) => entry.to === "python"));
+        assert.isFalse(withoutResources.some((entry) => entry.to === "python"));
+      }),
   );
 
   it("drops the other architecture's Darwin prebuilds from single-architecture Mac builds", () => {
@@ -1483,34 +1591,31 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
-  it.effect("packages the macOS preview's PR bundle as untrusted", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const workflow = yield* fs.readFileString(
-        yield* path.fromFileUrl(
-          new URL("../.github/workflows/desktop-macos-preview-publish.yml", import.meta.url),
-        ),
-      );
-      const { jobs } = yield* Schema.decodeEffect(
-        fromYaml(
-          Schema.Struct({
-            jobs: Schema.Record(
-              Schema.String,
-              Schema.Struct({
-                uses: Schema.optional(Schema.String),
-                with: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
-              }),
-            ),
-          }),
-        ),
-      )(workflow);
-      const packaging = Object.values(jobs).filter(
-        (job) => job.uses === "./.github/workflows/release-desktop.yml",
-      );
-      assert.isNotEmpty(packaging);
-      for (const job of packaging) assert.strictEqual(job.with?.untrusted_bundle, true);
-    }),
+  it.effect(
+    "configures release.yml to build Linux and Windows installers on GitHub-hosted runners",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const workflow = yield* fs.readFileString(
+          yield* path.fromFileUrl(new URL("../.github/workflows/release.yml", import.meta.url)),
+        );
+        const { jobs } = yield* Schema.decodeEffect(
+          fromYaml(
+            Schema.Struct({
+              jobs: Schema.Record(
+                Schema.String,
+                Schema.Struct({
+                  "runs-on": Schema.optional(Schema.String),
+                }),
+              ),
+            }),
+          ),
+        )(workflow);
+        assert.strictEqual(jobs["build-linux"]?.["runs-on"], "ubuntu-latest");
+        assert.strictEqual(jobs["build-windows"]?.["runs-on"], "windows-latest");
+        assert.strictEqual(jobs["publish-release"]?.["runs-on"], "ubuntu-latest");
+      }),
   );
 
   it.effect("rejects a macOS stage without a packaged app", () =>
@@ -1595,7 +1700,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     });
 
     assert.deepStrictEqual(configuration, {
-      appId: "com.t3tools.t3code",
+      appId: "com.universalki.desktop",
       teamId: "ABC1234567",
       rpDomains: ["example.clerk.accounts.dev"],
       provisioningProfilePath: "/tmp/t3code.provisionprofile",
@@ -1618,7 +1723,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       "clerk.example.com",
       "example.clerk.accounts.dev",
     ]);
-    assert.include(entitlements, "<string>ABC1234567.com.t3tools.t3code</string>");
+    assert.include(entitlements, "<string>ABC1234567.com.universalki.desktop</string>");
     assert.include(entitlements, "<string>webcredentials:clerk.example.com</string>");
     assert.include(entitlements, "<string>webcredentials:example.clerk.accounts.dev</string>");
     assert.include(entitlements, "<key>com.apple.security.cs.allow-jit</key>");
@@ -1633,7 +1738,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
   });
 
   it("grants in-app browser passkey entitlements only when the provisioning profile does", () => {
-    const configuration = { appId: "com.t3tools.t3code", teamId: "ABC1234567" };
+    const configuration = { appId: "com.universalki.desktop", teamId: "ABC1234567" };
     const profile = (entitlements: string, outside = "") =>
       `0\x82\x1f\x9a\x06\t*\x86H<?xml version="1.0"?><plist version="1.0"><dict>${outside}<key>Entitlements</key><dict>${entitlements}</dict></dict></plist>\x00\x01`;
     const teamWildcardGroups = `<key>keychain-access-groups</key>
@@ -1675,7 +1780,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         configuration,
       ),
       {
-        touchIdKeychainAccessGroup: "ABC1234567.com.t3tools.t3code.webauthn",
+        touchIdKeychainAccessGroup: "ABC1234567.com.universalki.desktop.webauthn",
         browserPasskeys: true,
       },
     );
@@ -1691,7 +1796,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     );
     assert.match(
       entitlements,
-      /<key>keychain-access-groups<\/key>\s*<array>\s*<string>ABC1234567\.com\.t3tools\.t3code\.webauthn<\/string>\s*<\/array>/u,
+      /<key>keychain-access-groups<\/key>\s*<array>\s*<string>ABC1234567\.com\.universalki\.desktop\.webauthn<\/string>\s*<\/array>/u,
     );
     assert.match(
       entitlements,
@@ -1984,6 +2089,28 @@ it.effect("preserves packaged app directories from the dir target", () =>
     yield* copyDesktopBuildArtifacts(stage, output, true);
     assert.equal(yield* fs.readFileString(path.join(output, "mac-arm64")), "flattened");
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect.skipIf(!symlinksSupported)(
+  "keeps bundled Python links relative and refuses links that leave the tree",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bundled-python-" });
+      const source = path.join(root, "source");
+      yield* fs.makeDirectory(path.join(source, "bin"), { recursive: true });
+      yield* fs.writeFileString(path.join(source, "bin", "python3.12"), "binary");
+      yield* fs.symlink("python3.12", path.join(source, "bin", "python3"));
+      const destination = path.join(root, "stage", "python");
+      yield* fs.makeDirectory(path.dirname(destination), { recursive: true });
+      yield* copyBundledPython(source, destination);
+      assert.equal(yield* fs.readLink(path.join(destination, "bin", "python3")), "python3.12");
+      yield* fs.symlink("../../outside", path.join(source, "bin", "escape"));
+      const failure = yield* Effect.flip(copyBundledPython(source, path.join(root, "second")));
+      assert.instanceOf(failure, BundledPythonSymlinkError);
+      assert.include(failure.links[0], "escape");
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 
 it.effect.skipIf(!symlinksSupported)("preserves relative links when replacing dir artifacts", () =>

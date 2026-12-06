@@ -9,6 +9,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import { RUNTIME_PRODUCT_NAME } from "@t3tools/provider-core/server/runtimeInstructions";
+
 export class ProviderReplayNdjsonLineParseError extends Schema.TaggedError<ProviderReplayNdjsonLineParseError>()(
   "ProviderReplayNdjsonLineParseError",
   {
@@ -166,5 +168,12 @@ export const readProviderReplayTranscript = Effect.fn("readProviderReplayTranscr
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const text = yield* fs.readFileString(yield* path.fromFileUrl(file));
-  return yield* decodeProviderReplayNdjson(text);
+  return yield* decodeProviderReplayNdjson(withRuntimeProductName(text));
 });
+
+/** UniversalKi: recordings carry runtime notes naming T3 Code; this build's notes name itself. */
+const withRuntimeProductName = (text: string): string =>
+  text.replaceAll(
+    "you are running in T3 Code through",
+    `you are running in ${RUNTIME_PRODUCT_NAME} through`,
+  );

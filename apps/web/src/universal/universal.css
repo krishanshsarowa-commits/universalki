@@ -1,0 +1,23 @@
+@font-face {
+  font-family: "Chakra Petch";
+  src: url("/themes/chakra-petch-bold.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("/themes/instrument-serif-italic.ttf") format("truetype");
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+}
+:root[data-theme-id="uni-style-2"] [data-universal-heading] {
+  font-family: "Chakra Petch", sans-serif;
+  text-transform: uppercase;
+}
+:root[data-theme-id="uni-style-3"] [data-universal-heading] {
+  font-family: "Instrument Serif", serif;
+  font-style: italic;
+  font-weight: 400;
+}

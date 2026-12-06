@@ -1,7 +1,7 @@
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Effect from "effect/Effect";
 
-const DEFAULT_RUNTIME_MODE = "full-access";
+import { DEFAULT_RUNTIME_MODE } from "@t3tools/contracts";
 
 export default Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;

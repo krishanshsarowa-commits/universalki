@@ -483,7 +483,11 @@ export class SessionStore extends Context.Service<
     readonly revokeByProofKey: (
       proofKeyThumbprint: string,
     ) => Effect.Effect<number, SessionCredentialInternalError>;
-    readonly markConnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
+    /** `address`: where this connection comes from, shown while it lasts (UniversalKi Settings → Phones). */
+    readonly markConnected: (
+      sessionId: AuthSessionId,
+      address?: string,
+    ) => Effect.Effect<void, never>;
     readonly markDisconnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
   }
 >()("t3/auth/SessionStore") {}
@@ -565,6 +569,16 @@ const make = Effect.gen(function* () {
     yield* secretStore.getOrCreateRandom(SIGNING_SECRET_NAME, 32),
   );
   const connectedSessionsRef = yield* Ref.make(new Map<AuthSessionId, number>());
+  // The address of each session's latest live connection; never persisted.
+  const connectedFromRef = yield* Ref.make(new Map<AuthSessionId, string>());
+  const liveAddress = (
+    connectedFrom: ReadonlyMap<AuthSessionId, string>,
+    sessionId: AuthSessionId,
+    connected: boolean,
+  ) => {
+    const address = connected ? connectedFrom.get(sessionId) : undefined;
+    return address ? { connectedFrom: address } : {};
+  };
   const changesPubSub = yield* PubSub.unbounded<SessionCredentialChange>();
   // Newest session per DPoP key. A live socket moves to it at expiry, so a
   // client that renews its short-lived token keeps its socket.
@@ -627,6 +641,7 @@ const make = Effect.gen(function* () {
 
     const connectedSessions = yield* Ref.get(connectedSessionsRef);
     const connected = connectedSessions.has(row.value.sessionId);
+    const connectedFrom = yield* Ref.get(connectedFromRef);
     const now = yield* DateTime.now;
     if (!connected && row.value.expiresAt.epochMilliseconds <= now.epochMilliseconds) {
       return Option.none<AuthClientSession>();
@@ -642,17 +657,24 @@ const make = Effect.gen(function* () {
         expiresAt: row.value.expiresAt,
         lastConnectedAt: row.value.lastConnectedAt,
         connected,
+        ...liveAddress(connectedFrom, row.value.sessionId, connected),
       }),
     );
   });
 
-  const markConnected: SessionStore["Service"]["markConnected"] = (sessionId) =>
+  const markConnected: SessionStore["Service"]["markConnected"] = (sessionId, address) =>
     Ref.modify(connectedSessionsRef, (current) => {
       const next = new Map(current);
       const wasDisconnected = !next.has(sessionId);
       next.set(sessionId, (next.get(sessionId) ?? 0) + 1);
       return [wasDisconnected, next] as const;
     }).pipe(
+      // The newest connection's address wins; Settings → Phones shows how the phone is connected now.
+      Effect.tap(() =>
+        address
+          ? Ref.update(connectedFromRef, (current) => new Map(current).set(sessionId, address))
+          : Effect.void,
+      ),
       Effect.flatMap((wasDisconnected) =>
         wasDisconnected
           ? DateTime.now.pipe(
@@ -691,6 +713,16 @@ const make = Effect.gen(function* () {
       }
       return next;
     }).pipe(
+      Effect.andThen(Ref.get(connectedSessionsRef)),
+      Effect.flatMap((connected) =>
+        connected.has(sessionId)
+          ? Effect.void
+          : Ref.update(connectedFromRef, (current) => {
+              const next = new Map(current);
+              next.delete(sessionId);
+              return next;
+            }),
+      ),
       Effect.flatMap(() => loadActiveSession(sessionId)),
       Effect.flatMap((session) =>
         Option.isSome(session) ? emitUpsert(session.value) : emitRemoved(sessionId),
@@ -1159,6 +1191,7 @@ const make = Effect.gen(function* () {
     function* () {
       const now = yield* DateTime.now;
       const connectedSessions = yield* Ref.get(connectedSessionsRef);
+      const connectedFrom = yield* Ref.get(connectedFromRef);
       const rows = yield* authSessions.listActive({
         now,
         connectedSessionIds: Array.from(connectedSessions.keys()),
@@ -1175,6 +1208,7 @@ const make = Effect.gen(function* () {
           expiresAt: row.expiresAt,
           lastConnectedAt: row.lastConnectedAt,
           connected: connectedSessions.has(row.sessionId),
+          ...liveAddress(connectedFrom, row.sessionId, connectedSessions.has(row.sessionId)),
         }),
       );
     },

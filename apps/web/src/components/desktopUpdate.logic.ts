@@ -209,7 +209,7 @@ export function getDesktopUpdateInstallConfirmationMessage(
       )
     : resolve(
         msg(
-          "Install update and restart T3 Code?\n\nAny running tasks will be interrupted. Make sure you're ready before continuing.",
+          "Install update and restart UniversalKi?\n\nAny running tasks will be interrupted. Make sure you're ready before continuing.",
         ),
       );
 }

@@ -17,6 +17,7 @@ import {
   insertRoute,
   entryWithRoutes,
   isNearbyAddress,
+  isTailscaleHttpsRoute,
   mergeLearnedRoutes,
   pendingRouteOrder,
   removedWithRelay,
@@ -66,6 +67,27 @@ function learned(id: string, httpBaseUrl: string): ConnectionRoute {
 }
 
 describe("connection routes", () => {
+  it("uses only authenticated Tailnet HTTPS routes for a secret answer", () => {
+    expect(isTailscaleHttpsRoute(TAILNET)).toBe(true);
+    expect(isTailscaleHttpsRoute(LAN)).toBe(false);
+    expect(isTailscaleHttpsRoute(PUBLIC)).toBe(false);
+    expect(isTailscaleHttpsRoute(RELAY)).toBe(false);
+    expect(isTailscaleHttpsRoute(direct("ts", "http://desk.tail1234.ts.net:3773/"))).toBe(false);
+    expect(isTailscaleHttpsRoute(direct("sibling", "https://desk.ts.net.example/"))).toBe(false);
+    const profile = Option.getOrThrow(TAILNET.profile) as BearerConnectionProfile;
+    expect(
+      isTailscaleHttpsRoute({
+        ...TAILNET,
+        profile: Option.some(
+          new BearerConnectionProfile({
+            ...profile,
+            wsBaseUrl: "ws://desk.tail1234.ts.net/",
+          }),
+        ),
+      }),
+    ).toBe(false);
+  });
+
   it("classifies direct routes by address", () => {
     expect(connectionRouteKind(LAN)).toBe("lan");
     // Tailscale, Cloudflare WARP and Mesh, and other VPNs share 100.64.0.0/10.

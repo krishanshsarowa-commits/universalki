@@ -999,6 +999,8 @@ const typeKeys = async (page: Page, text: string, timeoutMs: number, deadline: n
 };
 
 export const type = async (page: Page, input: PreviewAutomationTypeInput) => {
+  const text = input.text;
+  if (text === undefined) throw new Error("This action requires literal text.");
   // One deadline across steps keeps the reply inside the broker's grace; Playwright reads 0 as none.
   const timeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const deadline = Date.now() + timeoutMs;
@@ -1008,12 +1010,12 @@ export const type = async (page: Page, input: PreviewAutomationTypeInput) => {
     // Pickers and sliders take a value such as 2026-01-31 only from fill, and some reject an empty one.
     const timeout = remaining();
     if (await pageAnswer(locator.evaluate(valueOnlyInput, undefined, { timeout }), timeout)) {
-      await locator.fill(input.text, { timeout: remaining() });
+      await locator.fill(text, { timeout: remaining() });
       return;
     }
     // fill follows a label to its control and leaves that control focused for the keys.
     await locator.fill("", { timeout: remaining() });
-    await typeKeys(page, input.text, timeoutMs, deadline);
+    await typeKeys(page, text, timeoutMs, deadline);
     return;
   }
   const focused =
@@ -1031,7 +1033,84 @@ export const type = async (page: Page, input: PreviewAutomationTypeInput) => {
     await page.keyboard.press("ControlOrMeta+A");
     await page.keyboard.press("Delete");
   }
-  await typeKeys(page, input.text, timeoutMs, deadline);
+  await typeKeys(page, text, timeoutMs, deadline);
+};
+
+interface BrowserPasswordField {
+  readonly tagName: string;
+  readonly type: string;
+  readonly isConnected: boolean;
+  readonly readOnly: boolean;
+  readonly ownerDocument: { readonly location: { readonly origin: string } };
+  readonly matches: (selector: string) => boolean;
+  readonly focus: () => void;
+  readonly dispatchEvent: (event: Event) => void;
+}
+
+const inspectPasswordField = (
+  node: unknown,
+  input: { readonly origin: string; readonly secret?: string },
+): boolean => {
+  const field = node as BrowserPasswordField;
+  const browser = globalThis as unknown as {
+    readonly top: unknown;
+    readonly HTMLInputElement: { readonly prototype: object };
+  };
+  const eligible = () =>
+    field.tagName === "INPUT" &&
+    field.type === "password" &&
+    field.isConnected &&
+    !field.matches(":disabled") &&
+    !field.readOnly &&
+    field.ownerDocument.location.origin === input.origin &&
+    browser.top === globalThis;
+
+  if (!eligible()) return false;
+  if (input.secret === undefined) return true;
+  const setValue = Object.getOwnPropertyDescriptor(
+    browser.HTMLInputElement.prototype,
+    "value",
+  )?.set;
+  if (setValue === undefined) return false;
+  field.focus();
+  if (!eligible()) return false;
+  setValue.call(field, input.secret);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  field.dispatchEvent(new Event("change", { bubbles: true }));
+  return true;
+};
+
+/** The one-use password was taken but never reached the page, so the tab can stay the agent's. */
+export class BrowserSecretNotFilled extends Schema.TaggedError<BrowserSecretNotFilled>()(
+  "BrowserSecretNotFilled",
+  { message: Schema.String },
+) {}
+
+export const isBrowserSecretNotFilled = Schema.is(BrowserSecretNotFilled);
+
+export const typeBrowserSecret = async (
+  page: Page,
+  locatorText: string,
+  consume: (origin: string) => Promise<string>,
+  timeout: number,
+): Promise<void> => {
+  const origin = URL.parse(page.url())?.origin;
+  if (!origin?.startsWith("https://")) throw new Error("Open the HTTPS sign-in page first.");
+  const locator = targetLocator(page, { locator: locatorText })!;
+  if (!(await locator.evaluate(inspectPasswordField, { origin }, { timeout }))) {
+    throw new Error("Choose an editable password field in the main sign-in page.");
+  }
+  const secret = await consume(origin);
+  // The tab may have moved to another site meanwhile; the value never goes to its scripts.
+  if (URL.parse(page.url())?.origin !== origin) {
+    throw new BrowserSecretNotFilled({
+      message: "The sign-in page changed before the password was filled.",
+    });
+  }
+  // Validate again in the document that actually receives the value.
+  if (!(await locator.evaluate(inspectPasswordField, { origin, secret }, { timeout }))) {
+    throw new BrowserSecretNotFilled({ message: "Password field changed." });
+  }
 };
 
 export const hover = async (

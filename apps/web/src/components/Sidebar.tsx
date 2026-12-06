@@ -1,3 +1,8 @@
+import { ChatSidebar } from "../universal/ChatSidebar";
+import { ModeSwitcher } from "../universal/ModeSwitcher";
+import { useAppMode } from "../universal/useAppMode";
+import { BotsSidebar } from "../universal/bots/BotsSidebar";
+import { isAssistantProjectId } from "@t3tools/shared/universal/chatWorkspace";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { m } from "../i18n/messages";
@@ -106,7 +111,7 @@ import {
 import { isModelPickerOpen } from "../modelPickerVisibility";
 import { isMacPlatform } from "~/lib/utils";
 import { readLocalApi } from "../localApi";
-import { configuredHostedAppUrl } from "../hostedPairing";
+import { universalHostedAppUrl } from "../hostedPairing";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
 import {
@@ -151,10 +156,10 @@ import {
   readThreadShell,
   useAllEnvironmentProjectSnapshotsReady,
   useDelegatedUnderParent,
-  useProjects,
   useServerConfigs,
   useQuietThreadShells,
 } from "../state/entities";
+import { useBuildProjects } from "../universal/buildProjects";
 import { environmentPresentations } from "../state/presentation";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { environmentProjects } from "../state/projects";
@@ -827,7 +832,7 @@ function isOptimisticDropReleased(input: {
 // Build maps in a hook so the compiler can prove they are frozen and cache them.
 function useSidebarLookups() {
   const gt = useGT();
-  const projects = useProjects();
+  const projects = useBuildProjects();
   const environments = useEnvironmentIdentities();
   const serverConfigs = useServerConfigs();
   const providerEntriesByEnvironment = useAtomValue(sidebarProviderEntriesAtom);
@@ -927,6 +932,13 @@ function readRouteThreadKey(router: AnyRouter): string | null {
 }
 
 export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
+  const mode = useAppMode();
+  if (mode === "chat") return <ChatSidebar />;
+  if (mode === "bots") return <BotsSidebar />;
+  return <BuildSidebar routeReveal={routeReveal} />;
+}
+
+function BuildSidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
   const gt = useGT();
   const messages = useMessages();
   const {
@@ -1127,7 +1139,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ),
           ),
         );
-  const threads = useQuietThreadShells();
+  // Chats have their own sidebar; only Build's threads belong in this one.
+  const threads = useQuietThreadShells().filter(
+    (thread) => !isAssistantProjectId(thread.projectId),
+  );
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
@@ -2911,7 +2926,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           case "copy-thread":
             void copyThreadReference(
-              threadChipCopyTarget(threadRef, thread.title, configuredHostedAppUrl(), m),
+              threadChipCopyTarget(threadRef, thread.title, universalHostedAppUrl(), m),
             );
             return;
           case "copy-thread-id":
@@ -3087,6 +3102,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   return (
     <SidebarFolderDrop>
       <SidebarChromeHeader isElectron={isElectron} />
+      <ModeSwitcher mode="build" />
       <SidebarContent
         ref={sidebarContentRef}
         className="min-h-full"

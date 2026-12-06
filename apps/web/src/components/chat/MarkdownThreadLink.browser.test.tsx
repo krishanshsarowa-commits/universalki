@@ -306,8 +306,9 @@ it("keeps a linked environment thread label when copying a table", async () => {
   );
   const table = screen.container.querySelector("table")!;
   expect(serializeTableElementToCsv(table)).toBe("Thread,Status\nLinked thread,ready");
+  // UniversalKi has no hosted web app (no VITE_HOSTED_APP_URL), so the copy keeps only the title.
   expect(serializeTableElementToMarkdown(table)).toBe(
-    "| Thread | Status |\n| --- | --- |\n| [Linked thread](https://app.t3.codes/threads/linked-vm/there) | ready |",
+    "| Thread | Status |\n| --- | --- |\n| Linked thread | ready |",
   );
   expect(serializeTableElementToHtml(table)).toContain(">Linked thread</td>");
 });

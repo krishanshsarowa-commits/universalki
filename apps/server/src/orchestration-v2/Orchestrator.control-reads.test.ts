@@ -2598,6 +2598,85 @@ it.effect("dispatch records the command outcome and its duration", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect(
+  "bounds UniversalKi research children under concurrent dispatch and keeps native replay/provider ownership",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const parentThreadId = ThreadId.make("universal:research-fixture");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("uni-create"),
+        threadId: parentThreadId,
+        projectId: ProjectId.make("uni-project"),
+        title: "Research",
+        modelSelection,
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("uni-start"),
+        threadId: parentThreadId,
+        messageId: MessageId.make("uni-message"),
+        text: "Research",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const parent = (yield* projections.getThreadRecords(parentThreadId, ["runs"])).runs[0]!;
+      const command = {
+        type: "delegated_task.request" as const,
+        commandId: CommandId.make("uni-job-1"),
+        parentThreadId,
+        parentRunId: parent.id,
+        parentNodeId: parent.rootNodeId!,
+        task: "Research evidence",
+        modelSelection,
+        runtimeMode: "approval-required" as const,
+        interactionMode: "default" as const,
+        createdBy: "agent" as const,
+        creationSource: "mcp" as const,
+      };
+      const wrong = yield* orchestrator
+        .dispatch({
+          ...command,
+          commandId: CommandId.make("uni-wrong-model"),
+          modelSelection: { ...modelSelection, model: "different" },
+        })
+        .pipe(Effect.result);
+      assert.equal(wrong._tag, "Failure");
+      const outcomes = yield* Effect.forEach(
+        [1, 2, 3],
+        (index) =>
+          orchestrator
+            .dispatch({ ...command, commandId: CommandId.make(`uni-job-${index}`) })
+            .pipe(Effect.result),
+        { concurrency: 3 },
+      );
+      assert.equal(outcomes.filter((result) => result._tag === "Success").length, 2);
+      const tasks = (yield* projections.getThreadRecords(parentThreadId, ["subagents"])).subagents;
+      assert.equal(tasks.length, 2);
+      yield* orchestrator.dispatch(command);
+      assert.equal(
+        (yield* projections.getThreadRecords(parentThreadId, ["subagents"])).subagents.length,
+        2,
+      );
+      for (const task of tasks) {
+        assert.notEqual(task.childThreadId, parentThreadId);
+        const child = yield* projections.getThreadRecords(task.childThreadId!, []);
+        assert.deepEqual(child.thread.modelSelection, modelSelection);
+        assert.equal(child.thread.runtimeMode, "approval-required");
+      }
+    }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("a user message dispatched first stays run 1 when its lineage read is slow", () => {
   const threadId = ThreadId.make("thread:dispatch-order");
   // A file database serves projection reads from a reader worker, so the lineage read a user

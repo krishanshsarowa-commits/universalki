@@ -11,13 +11,20 @@ import { Platform, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ControlPill } from "../../components/ui/ControlPill";
+import { Button } from "../../components/ui/Button";
+import { AppText } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { m } from "../../i18n/messages";
 import { useAppForeground } from "../../lib/appState";
 
-import { useThreadServerBrowserTabs } from "../../state/preview";
+import { previewEnvironment, useThreadServerBrowserTabs } from "../../state/preview";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { usePreparedConnection } from "../../state/session";
+import type { BotBrowserOwner } from "../../universal/bots/botsModel";
+import { useBotBrowserOwner } from "../../universal/bots/useBotBrowserOwner";
+import { isUniversalKiBuild } from "../../universal/universalBuild";
+import { isBotThreadId } from "@t3tools/shared/universal/chatWorkspace";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { BrowserChrome } from "./BrowserBar";
 import { BrowserTabMenu } from "./BrowserTabMenu";
@@ -43,14 +50,23 @@ export function BrowserPreviewRouteScreen({ route }: BrowserPreviewRouteScreenPr
   if (!environmentId?.trim() || !threadId?.trim()) {
     return <BrowserUnavailableScreen onClose={onClose} />;
   }
-  return (
-    <BrowserPreviewScreen
-      environmentId={EnvironmentId.make(environmentId)}
-      threadId={ThreadId.make(threadId)}
-      initialTabId={route.params.tabId ?? null}
-      onClose={onClose}
-    />
+  const props = {
+    environmentId: EnvironmentId.make(environmentId),
+    threadId: ThreadId.make(threadId),
+    initialTabId: route.params.tabId ?? null,
+    onClose,
+  };
+  // UniversalKi: a bot conversation's tabs are that bot's own browser, so the viewer names it.
+  return isUniversalKiBuild && isBotThreadId(threadId) ? (
+    <BotBrowserPreviewScreen {...props} />
+  ) : (
+    <BrowserPreviewScreen {...props} owner={null} />
   );
+}
+
+function BotBrowserPreviewScreen(props: Omit<BrowserPreviewScreenProps, "owner">) {
+  const owner = useBotBrowserOwner(props.environmentId, props.threadId);
+  return <BrowserPreviewScreen {...props} owner={owner} />;
 }
 
 function BrowserUnavailableScreen({ onClose }: { readonly onClose: () => void }) {
@@ -71,17 +87,22 @@ function BrowserUnavailableScreen({ onClose }: { readonly onClose: () => void })
   );
 }
 
+interface BrowserPreviewScreenProps {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly initialTabId: string | null;
+  readonly onClose: () => void;
+  /** UniversalKi: the bot whose own browser this is; null for any other conversation. */
+  readonly owner: BotBrowserOwner | null;
+}
+
 function BrowserPreviewScreen({
   environmentId,
   threadId,
   initialTabId,
   onClose,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
-  readonly initialTabId: string | null;
-  readonly onClose: () => void;
-}) {
+  owner,
+}: BrowserPreviewScreenProps) {
   const gt = useGT();
   const resolveMessage = useMessages();
   const { themeVariables } = useAppearancePreferences();
@@ -93,6 +114,8 @@ function BrowserPreviewScreen({
   const [pictureInPicture, setPictureInPicture] = useState(NO_PICTURE_IN_PICTURE);
   const [streaming, setStreaming] = useState(false);
   const [canControl, setCanControl] = useState(false);
+  const [openingTab, setOpeningTab] = useState(false);
+  const openTab = useAtomCommand(previewEnvironment.open, { reportFailure: false });
   const streamRef = useRef<PreviewStreamRef>(null);
   const { tabs, loaded } = useThreadServerBrowserTabs({ environmentId, threadId, enabled: true });
   const tab = tabs.find((entry) => entry.tabId === selectedTabId) ?? latestBrowserTab(tabs);
@@ -103,10 +126,25 @@ function BrowserPreviewScreen({
     setPictureInPicture(NO_PICTURE_IN_PICTURE);
     setSelectedTabId(tabId);
   }
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the focused route through the navigator once the thread has no browser tabs left
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the focused route through the navigator once a non-bot thread has no browser tabs left
   useEffect(() => {
-    if (focused && loaded && tabs.length === 0) onClose();
-  }, [focused, loaded, tabs.length, onClose]);
+    if (focused && loaded && tabs.length === 0 && owner === null) onClose();
+  }, [focused, loaded, owner, tabs.length, onClose]);
+  const openFreshBotTab = async () => {
+    if (openingTab) return;
+    setOpeningTab(true);
+    const result = await openTab({
+      environmentId,
+      input: { threadId, runtime: "server" },
+    });
+    setOpeningTab(false);
+    if (result._tag === "Failure") {
+      Dialog.alert(
+        m(msg("Could not open browser")),
+        m(msg("Make sure your PC is connected and try again.")),
+      );
+    }
+  };
   const onPictureInPicture = (state: PreviewPictureInPictureState, detail?: string) => {
     setPictureInPicture({ supported: state.supported, active: state.active });
     if (detail) Dialog.alert(m(msg("Picture in picture is unavailable")), detail);
@@ -209,6 +247,7 @@ function BrowserPreviewScreen({
                 pdfUri={pdfUri}
                 ref={streamRef}
                 interactive
+                {...(owner ? { agentName: owner.agentName } : {})}
                 background={themeVariables["--color-sheet-solid"]}
                 onPictureInPicture={onPictureInPicture}
                 onStreamingChange={setStreaming}
@@ -218,6 +257,24 @@ function BrowserPreviewScreen({
             ) : (
               <View className="flex-1" />
             )
+          ) : loaded && owner !== null ? (
+            <View className="flex-1 items-center justify-center gap-3 px-6">
+              <AppText className="text-center text-base font-t3-medium text-foreground">
+                {gt("No open tabs in {title}", { title: owner.title })}
+              </AppText>
+              <AppText className="text-center text-sm text-foreground-muted">
+                {gt(
+                  "Open a tab to sign into websites in {agent}'s persistent profile or watch it browse live.",
+                  { agent: owner.agentName },
+                )}
+              </AppText>
+              <Button
+                label={openingTab ? gt("Opening…") : gt("Open browser tab")}
+                tone="primary"
+                loading={openingTab}
+                onPress={() => void openFreshBotTab()}
+              />
+            </View>
           ) : (
             <View className="flex-1 items-center justify-center">
               {focused && foreground ? (

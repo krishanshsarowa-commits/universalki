@@ -1,3 +1,4 @@
+import { useThemeMotion } from "../../universal/themePreferences";
 import type { CSSProperties } from "react";
 import { useState } from "react";
 import { msg, useGT, useMessages } from "gt-react";
@@ -93,6 +94,7 @@ const EFFORT_DISPLAY_LABELS: Record<EffortDisplay, string> = {
 };
 
 export function AppearanceSettingsPanel() {
+  const [themeMotion, setThemeMotion] = useThemeMotion();
   const searchableSetting = useSearchableSetting();
   const {
     appearanceMode,
@@ -175,6 +177,20 @@ export function AppearanceSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection id="appearance-interface" title={gt("Interface")}>
+        <SettingsRow
+          id="universal-theme-motion"
+          title={gt("Home background motion")}
+          description={gt(
+            "Animate UNI backgrounds on section home pages. Reduced motion and data-saving preferences take priority.",
+          )}
+          control={
+            <Switch
+              checked={themeMotion}
+              onCheckedChange={setThemeMotion}
+              aria-label={gt("Home background motion")}
+            />
+          }
+        />
         <SettingsRow
           {...searchableSetting("setting-appearance-contrast")}
           description={gt("Adjust the contrast of colors and borders across the interface.")}

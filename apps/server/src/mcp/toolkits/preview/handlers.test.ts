@@ -102,6 +102,227 @@ it.effect("preview_open navigates the opened tab to a dev server in one tool cal
   ),
 );
 
+it.effect(
+  "preview_navigate automatically opens a tab when none exists and no tabId is pinned",
+  () =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+      const connected = yield* Deferred.make<void>();
+      const tabId = PreviewTabId.make("auto-opened-tab");
+      const requests: PreviewAutomationRequest[] = [];
+      const status = {
+        available: true,
+        visible: true,
+        tabId,
+        url: "https://example.com/",
+        title: "Example",
+        loading: false,
+      };
+      const events = yield* broker.connect({
+        clientId: "client-1",
+        environmentId: scope.environmentId,
+      });
+      yield* Stream.runForEach(events, (event) => {
+        if (event.type === "connected") return Deferred.succeed(connected, undefined);
+        requests.push(event.request);
+        if (event.request.operation === "navigate") {
+          return broker.respond({
+            clientId: "client-1",
+            connectionId: event.connectionId,
+            requestId: event.request.requestId,
+            ok: false,
+            error: {
+              _tag: "PreviewAutomationTabNotFoundError",
+              message: "No server preview tab is open for this thread. Call preview_open first.",
+            },
+          });
+        }
+        return broker.respond({
+          clientId: "client-1",
+          connectionId: event.connectionId,
+          requestId: event.request.requestId,
+          ok: true,
+          result: status,
+        });
+      }).pipe(Effect.forkScoped);
+      yield* Deferred.await(connected);
+      const toolkit = yield* PreviewStandardToolkit.pipe(
+        Effect.provide(McpToolAccess.HandlersLayer.layer(layerStandard)),
+      );
+      const results = yield* toolkit
+        .handle("preview_navigate", { url: "https://example.com" })
+        .pipe(Stream.unwrap, Stream.runCollect);
+      expect(results.at(-1)?.result).toEqual(status);
+      expect(requests.map(({ operation, input }) => ({ operation, input }))).toEqual([
+        { operation: "navigate", input: { url: "https://example.com" } },
+        { operation: "open", input: { url: "https://example.com", reuseExistingTab: true } },
+      ]);
+    }).pipe(
+      Effect.provideService(McpInvocationContext.McpInvocationContext, {
+        environmentId: EnvironmentId.make("environment-1"),
+        requestNamespace: "provider-session-1",
+        thread: {
+          threadId: ThreadId.make("thread-1"),
+          providerSessionId: "provider-session-1",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+        client: undefined,
+        capabilities: new Set(["preview"] as const),
+        issuedAt: 1,
+      }),
+      Effect.provide(
+        Layer.mergeAll(PreviewAutomationBroker.layer, liveThreadsLayer).pipe(
+          Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    ),
+);
+
+it.effect("routes expanded browser history, diagnostics, profile, and workflow tools", () =>
+  Effect.gen(function* () {
+    const scope = yield* McpInvocationContext.McpInvocationContext;
+    const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+    const connected = yield* Deferred.make<void>();
+    const tabId = PreviewTabId.make("tab-1");
+    const requests: PreviewAutomationRequest[] = [];
+    const status = {
+      available: true,
+      visible: true,
+      tabId,
+      url: "https://shop.test/items",
+      title: "Items",
+      loading: false,
+    };
+    const events = yield* broker.connect({
+      clientId: "client-1",
+      environmentId: scope.environmentId,
+      supportedOperations: [
+        "status",
+        "back",
+        "forward",
+        "reload",
+        "downloads",
+        "consoleLogs",
+        "networkLogs",
+        "profileCreate",
+        "profileRename",
+        "profileDelete",
+        "workflowStart",
+        "workflowStop",
+      ],
+    });
+    yield* Stream.runForEach(events, (event) => {
+      if (event.type === "connected") return Deferred.succeed(connected, undefined);
+      requests.push(event.request);
+      const resultByOp: Record<string, unknown> = {
+        back: status,
+        reload: status,
+        downloads: { downloads: [] },
+        consoleLogs: { consoleEntries: [] },
+        networkLogs: { networkEntries: [] },
+        profileCreate: {
+          profile: { id: "profile-1", name: "Shop" },
+          profiles: [{ id: "profile-1", name: "Shop" }],
+        },
+        profileRename: {
+          profile: { id: "profile-1", name: "Shop 2" },
+          profiles: [{ id: "profile-1", name: "Shop 2" }],
+        },
+        profileDelete: {
+          deletedProfileId: "profile-1",
+          profiles: [],
+        },
+        workflowStart: {
+          tabId,
+          recording: true,
+          startedAt: "2026-11-30T10:00:00.000Z",
+          startUrl: "https://shop.test/items",
+        },
+        workflowStop: {
+          steps: [],
+          startedAt: "2026-11-30T10:00:00.000Z",
+          stoppedAt: "2026-11-30T10:00:05.000Z",
+          startUrl: "https://shop.test/items",
+          markdown: "# Browser workflow",
+        },
+      };
+      return broker.respond({
+        clientId: "client-1",
+        connectionId: event.connectionId,
+        requestId: event.request.requestId,
+        ok: true,
+        result: resultByOp[event.request.operation] ?? status,
+      });
+    }).pipe(Effect.forkScoped);
+    yield* Deferred.await(connected);
+    const toolkit = yield* PreviewStandardToolkit.pipe(
+      Effect.provide(McpToolAccess.HandlersLayer.layer(layerStandard)),
+    );
+    yield* toolkit
+      .handle("preview_history", { tabId, action: "back" })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    yield* toolkit
+      .handle("preview_history", { tabId, action: "reload", hardReload: true })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    yield* toolkit
+      .handle("preview_downloads", { tabId, limit: 5 })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    yield* toolkit
+      .handle("preview_console_logs", { tabId, level: "error" })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    yield* toolkit
+      .handle("preview_network_logs", { tabId, failedOnly: true })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    yield* toolkit
+      .handle("preview_profile_create", { name: "Shop" })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    yield* toolkit
+      .handle("preview_profile_rename", { profileId: "profile-1", name: "Shop 2" })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    yield* toolkit
+      .handle("preview_profile_delete", { profileId: "profile-1" })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    yield* toolkit
+      .handle("preview_workflow_start", { tabId })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    yield* toolkit
+      .handle("preview_workflow_stop", { tabId })
+      .pipe(Stream.unwrap, Stream.runCollect);
+
+    expect(requests.map((r) => r.operation)).toEqual([
+      "back",
+      "reload",
+      "downloads",
+      "consoleLogs",
+      "networkLogs",
+      "profileCreate",
+      "profileRename",
+      "profileDelete",
+      "workflowStart",
+      "workflowStop",
+    ]);
+  }).pipe(
+    Effect.provideService(McpInvocationContext.McpInvocationContext, {
+      environmentId: EnvironmentId.make("environment-1"),
+      requestNamespace: "provider-session-1",
+      thread: {
+        threadId: ThreadId.make("thread-1"),
+        providerSessionId: "provider-session-1",
+        providerInstanceId: ProviderInstanceId.make("codex"),
+      },
+      client: undefined,
+      capabilities: new Set(["preview"] as const),
+      issuedAt: 1,
+    }),
+    Effect.provide(
+      Layer.mergeAll(PreviewAutomationBroker.layer, liveThreadsLayer).pipe(
+        Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
+  ),
+);
+
 describe("claimPreviewRecording", () => {
   it.effect("overlapping and repeated claims return the same retained recording", () =>
     Effect.gen(function* () {

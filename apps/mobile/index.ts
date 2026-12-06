@@ -12,6 +12,7 @@ import { LogBox } from "react-native";
 import { featureFlags } from "react-native-screens";
 
 import App from "./src/App";
+import { registerAlertsTask } from "./src/universal/alerts/alertsRuntime";
 
 // Enables iOS FormSheet sizing for nested native stacks in non-fitToContents sheets.
 featureFlags.experiment.synchronousScreenUpdatesEnabled = true;
@@ -21,3 +22,5 @@ if (process.env.EXPO_PUBLIC_SHOWCASE === "1") {
 }
 
 registerRootComponent(App);
+// UniversalKi: the background task that keeps the connection, and alerts, going with the app closed.
+registerAlertsTask();

@@ -10,6 +10,7 @@ import {
   type PreviewResizeInput,
   type PreviewAdjustInput,
   FILL_PREVIEW_VIEWPORT,
+  INCOGNITO_BROWSER_PROFILE_ID,
   PreviewSessionLookupError,
   type PreviewSessionSnapshot,
 } from "@t3tools/contracts";
@@ -25,9 +26,11 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Scope from "effect/Scope";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 import { PreviewControlRequiredError } from "@t3tools/contracts";
+import { forcedProfileFor } from "./PreviewProfilePolicy.ts";
 
 export class PreviewManager extends Context.Service<
   PreviewManager,
@@ -194,6 +197,12 @@ export const make = Effect.gen(function* PreviewManagerMake() {
       // Persisted client surfaces must not bind to a different tab after a server restart.
       const tabId = `${newPreviewTabId()}${runtime === "server" ? `_${serverEpoch}` : ""}`;
       const updatedAt = yield* currentIsoTimestamp;
+      // A bot's tab uses the bot's own profile, except explicit ephemeral/incognito tabs which stay isolated.
+      const forcedProfile = yield* forcedProfileFor(input.threadId);
+      const profileId =
+        input.profileId === INCOGNITO_BROWSER_PROFILE_ID
+          ? INCOGNITO_BROWSER_PROFILE_ID
+          : (Option.getOrUndefined(forcedProfile) ?? input.profileId);
       const snapshot: PreviewSessionSnapshot = {
         threadId: input.threadId,
         tabId,
@@ -203,7 +212,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
         canGoBack: false,
         canGoForward: false,
         viewport: input.viewport ?? FILL_PREVIEW_VIEWPORT,
-        ...(input.profileId === undefined ? {} : { profileId: input.profileId }),
+        ...(profileId === undefined ? {} : { profileId }),
         ...(runtime === undefined ? {} : { runtime }),
         ...(input.colorScheme === undefined ? {} : { colorScheme: input.colorScheme }),
         ...(input.zoomFactor === undefined ? {} : { zoomFactor: input.zoomFactor }),

@@ -69,6 +69,8 @@ type NativeStreamBridge = {
   readonly onStreamingChange?: (streaming: boolean) => void;
   readonly compact?: boolean;
   readonly pdfUri?: string | null;
+  /** UniversalKi: the bot steering its own browser, so the line reads "Scout has control". */
+  readonly agentName?: string;
 };
 
 async function sendFilesToPage(chooser: PreviewStreamFileChooser, pick: boolean) {
@@ -233,6 +235,7 @@ function PreviewStreamDocumentView({
   background,
   compact,
   pdfUri,
+  agentName,
   onUnauthorized,
   onGone,
   onViewport,
@@ -352,13 +355,23 @@ function PreviewStreamDocumentView({
       {/* With control, the bar's menu offers releasing it, so the row would only take space. */}
       {!compact && control?.controller !== "you" ? (
         <View className="flex-row items-center justify-between gap-2 border-b border-secondary-border px-3 py-2">
-          <AppText className="text-xs text-foreground-muted">
-            {previewStreamControlLabel(control, messages)}
-          </AppText>
+          <View className="min-w-0 flex-1 flex-row items-center gap-2">
+            <View
+              className={`h-2 w-2 rounded-full ${
+                control?.controller === "agent" ? "bg-update" : "bg-foreground-muted"
+              }`}
+            />
+            <AppText className="shrink text-xs text-foreground-muted" numberOfLines={2}>
+              {agentName && control?.canOperate && control.controller === "agent"
+                ? gt("{agent} is driving · Tap Take control to interact", { agent: agentName })
+                : previewStreamControlLabel(control, messages)}
+            </AppText>
+          </View>
           {control?.canOperate ? (
             <Button
               label={gt("Take control")}
-              tone="secondary"
+              tone="primary"
+              size="compact"
               disabled={control.controller === "another-viewer"}
               onPress={() => command({ type: "takeControl" })}
             />
