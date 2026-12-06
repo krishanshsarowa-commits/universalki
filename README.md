@@ -66,6 +66,14 @@ Download prebuilt packages from the [GitHub Releases](https://github.com/krishan
 
 > **Windows feature notes:** Chat, Build, Bots, Channels, Direct MCP / Connected Apps, Per-bot Browser, Show Me, System Tray, Close-to-tray, and Start-at-login all run on Windows. The bubblewrap Linux Code Sandbox (`run_code`) and Linux AppImage updater are currently Linux-only and report cleanly on Windows.
 
+### Android (`arm64-v8a` companion app)
+
+UniversalKi for Android connects directly to **your own** UniversalKi PC over home Wi-Fi or Tailscale (no cloud relay, no Google push, no third-party account):
+
+1. Download `UniversalKi-0.9.1-arm64.apk` and `SHA256SUMS` from the [Android 0.9.1 release](https://github.com/krishanshsarowa-commits/universalki/releases/tag/android-v0.9.1).
+2. Verify the APK SHA-256 checksum and signing certificate fingerprint (`CN=UniversalKi, OU=Android, O=UniversalKi`, SHA-256 `96:A8:5E:F8:81:4F:2B:E7:15:0F:DC:D8:0C:25:EA:69:BC:93:9A:DC:45:59:6C:5E:1D:79:65:C5:3D:37:0C:31`).
+3. Install on your Android 7.0+ (`arm64-v8a`) phone and pair via **Settings → Phones** on your desktop UniversalKi app. See `ANDROID-INSTALL-GUIDE.md` in the release assets for full pairing, Tailscale HTTPS, and background alert instructions.
+
 ---
 
 ## Build from source
