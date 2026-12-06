@@ -1612,7 +1612,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
             }),
           ),
         )(workflow);
-        assert.strictEqual(jobs["build-linux"]?.["runs-on"], "ubuntu-latest");
+        assert.strictEqual(jobs["build-linux"]?.["runs-on"], "ubuntu-24.04");
         assert.strictEqual(jobs["build-windows"]?.["runs-on"], "windows-latest");
         assert.strictEqual(jobs["publish-release"]?.["runs-on"], "ubuntu-latest");
       }),
