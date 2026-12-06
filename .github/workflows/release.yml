@@ -280,6 +280,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.resolve.outputs.tag }}
           VERSION: ${{ needs.resolve.outputs.version }}
           DRAFT: ${{ needs.resolve.outputs.draft }}
@@ -292,9 +293,10 @@ jobs:
           > **Unofficial open-source fork of [T3 Code](https://github.com/pingdotgg/t3code)** (built on upstream \`v0.1.13\`, MIT license). Not affiliated with or endorsed by T3 Tools, Inc.
 
           ### Downloads
-          - **Linux (x64 AppImage):** \`UniversalKi-${VERSION}-x86_64.AppImage\` (or \`x64\` architecture build)
+          - **Linux (x64 AppImage):** \`UniversalKi-${VERSION}-x86_64.AppImage\`
           - **Linux (Debian/Ubuntu/Mint .deb):** \`UniversalKi-${VERSION}-amd64.deb\`
           - **Windows (x64 NSIS Installer, unsigned):** \`UniversalKi-${VERSION}-x64.exe\`
+          - **Android Companion App (\`arm64-v8a\` APK):** see [UniversalKi for Android 0.9.1](https://github.com/${GH_REPO}/releases/tag/android-v0.9.1)
           - **Checksums:** \`SHA256SUMS.txt\`
 
           ### Windows SmartScreen Note
