@@ -117,6 +117,7 @@ jobs:
         env:
           GITHUB_TOKEN: ""
           GH_TOKEN: ""
+          T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ github.repository }}
         run: >-
           node scripts/build-desktop-artifact.ts
           --platform linux
@@ -136,6 +137,7 @@ jobs:
           path: |
             release-linux/*.AppImage
             release-linux/*.deb
+            release-linux/*.yml
           if-no-files-found: error
           compression-level: 0
 
@@ -229,6 +231,7 @@ jobs:
         env:
           GITHUB_TOKEN: ""
           GH_TOKEN: ""
+          T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ github.repository }}
         run: >-
           node scripts/build-desktop-artifact.ts
           --platform win
@@ -245,7 +248,10 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-installers
-          path: release-win/*.exe
+          path: |
+            release-win/*.exe
+            release-win/*.exe.blockmap
+            release-win/*.yml
           if-no-files-found: error
           compression-level: 0
 
@@ -290,14 +296,17 @@ jobs:
           cat > release-notes.md <<EOF
           ## UniversalKi ${VERSION}
 
-          > **Unofficial open-source fork of [T3 Code](https://github.com/pingdotgg/t3code)** (built on upstream \`v0.1.13\`, MIT license). Not affiliated with or endorsed by T3 Tools, Inc.
+          > **Unofficial open-source fork of [T3 Code](https://github.com/pingdotgg/t3code)** (built on upstream \`v0.1.15\`, MIT license). Not affiliated with or endorsed by T3 Tools, Inc.
 
           ### Downloads
-          - **Linux (x64 AppImage):** \`UniversalKi-${VERSION}-x86_64.AppImage\`
+          - **Linux (x64 AppImage):** \`UniversalKi-x86_64.AppImage\`
           - **Linux (Debian/Ubuntu/Mint .deb):** \`UniversalKi-${VERSION}-amd64.deb\`
           - **Windows (x64 NSIS Installer, unsigned):** \`UniversalKi-${VERSION}-x64.exe\`
-          - **Android Companion App (\`arm64-v8a\` APK):** see [UniversalKi for Android 0.9.1](https://github.com/${GH_REPO}/releases/tag/android-v0.9.1)
-          - **Checksums:** \`SHA256SUMS.txt\`
+          - **Android Companion App (\`arm64-v8a\` APK):** see [UniversalKi for Android 0.10.0](https://github.com/${GH_REPO}/releases/tag/android-v0.10.0)
+          - **Checksums:** \`SHA256SUMS.txt\` (plus SHA-512 auto-update manifests \`latest.yml\`, \`latest-linux.yml\`, and \`.blockmap\`)
+
+          ### In-App Automatic Updates (Windows & Linux)
+          From \`v0.30.0\` onward, UniversalKi checks GitHub Releases automatically on both **Windows (NSIS)** and **Linux (AppImage & .deb)**, verifies SHA-512 checksums over HTTPS, and updates inside the app. You can turn off background update checks anytime under **Settings → General → Automatic update checks** (Linux AppImage users also keep offline **Local AppImage Updates**).
 
           ### Windows SmartScreen Note
           Windows builds are currently **unsigned** (community release without a paid Authenticode certificate). On first launch, Windows Defender SmartScreen may show *"Windows protected your PC"* — verify the installer's SHA-256 hash against \`SHA256SUMS.txt\` first, then click **More info → Run anyway**:
@@ -313,7 +322,14 @@ jobs:
           EOF
 
           shopt -s nullglob
-          assets=(release-assets/*.AppImage release-assets/*.deb release-assets/*.exe release-assets/SHA256SUMS.txt)
+          assets=(
+            release-assets/*.AppImage
+            release-assets/*.deb
+            release-assets/*.exe
+            release-assets/*.exe.blockmap
+            release-assets/*.yml
+            release-assets/SHA256SUMS.txt
+          )
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" --title "UniversalKi ${VERSION}" --notes-file release-notes.md
             gh release upload "$TAG" --clobber "${assets[@]}"

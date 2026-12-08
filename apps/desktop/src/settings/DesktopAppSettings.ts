@@ -37,6 +37,8 @@ export interface DesktopSettings {
   readonly tailscaleServePort: number;
   readonly updateChannel: DesktopUpdateChannel;
   readonly updateChannelConfiguredByUser: boolean;
+  /** Whether background startup/periodic update checks contact GitHub Releases. */
+  readonly autoUpdateChecksEnabled: boolean;
   readonly wslBackendEnabled: boolean;
   readonly wslDistro: string | null;
   // Requires restart because the pool chooses its primary spec at layer initialization.
@@ -82,6 +84,7 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   tailscaleServePort: DEFAULT_TAILSCALE_SERVE_PORT,
   updateChannel: "latest",
   updateChannelConfiguredByUser: false,
+  autoUpdateChecksEnabled: true,
   wslBackendEnabled: false,
   wslDistro: null,
   wslOnly: false,
@@ -111,6 +114,7 @@ const DesktopSettingsDocument = Schema.Struct({
   tailscaleServePort: optionalReadableKey(Schema.Number),
   updateChannel: optionalReadableKey(DesktopUpdateChannelSchema),
   updateChannelConfiguredByUser: optionalReadableKey(Schema.Boolean),
+  autoUpdateChecksEnabled: optionalReadableKey(Schema.Boolean),
   wslBackendEnabled: optionalReadableKey(Schema.Boolean),
   wslMode: optionalReadableKey(Schema.Literals(["local", "wsl"])),
   wslDistro: optionalReadableKey(Schema.NullOr(Schema.String)),
@@ -177,6 +181,9 @@ export class DesktopAppSettings extends Context.Service<
     }) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
     readonly setUpdateChannel: (
       channel: DesktopUpdateChannel,
+    ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
+    readonly setAutoUpdateChecksEnabled: (
+      enabled: boolean,
     ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
     readonly setWslBackendEnabled: (
       enabled: boolean,
@@ -252,6 +259,7 @@ function normalizeDesktopSettingsDocument(
       ? Option.getOrElse(parsedUpdateChannel, () => defaultSettings.updateChannel)
       : defaultSettings.updateChannel,
     updateChannelConfiguredByUser,
+    autoUpdateChecksEnabled: parsed.autoUpdateChecksEnabled !== false,
     wslBackendEnabled,
     wslDistro: normalizeWslDistro(parsed.wslDistro),
     wslOnly: parsed.wslOnly === true,
@@ -293,6 +301,9 @@ function toDesktopSettingsDocument(
   }
   if (settings.updateChannelConfiguredByUser !== defaults.updateChannelConfiguredByUser) {
     document.updateChannelConfiguredByUser = settings.updateChannelConfiguredByUser;
+  }
+  if (settings.autoUpdateChecksEnabled !== defaults.autoUpdateChecksEnabled) {
+    document.autoUpdateChecksEnabled = settings.autoUpdateChecksEnabled;
   }
   if (settings.wslBackendEnabled !== defaults.wslBackendEnabled) {
     document.wslBackendEnabled = settings.wslBackendEnabled;
@@ -403,6 +414,12 @@ function setKeepRunningInBackground(settings: DesktopSettings, enabled: boolean)
   return settings.keepRunningInBackground === enabled
     ? settings
     : { ...settings, keepRunningInBackground: enabled };
+}
+
+function setAutoUpdateChecksEnabled(settings: DesktopSettings, enabled: boolean): DesktopSettings {
+  return settings.autoUpdateChecksEnabled === enabled
+    ? settings
+    : { ...settings, autoUpdateChecksEnabled: enabled };
 }
 
 function setBackgroundNoticeShown(settings: DesktopSettings): DesktopSettings {
@@ -631,6 +648,12 @@ export const make = Effect.gen(function* () {
         return yield* persist((settings) => setKeepRunningInBackground(settings, enabled));
       },
     ),
+    setAutoUpdateChecksEnabled: Effect.fn("desktop.settings.setAutoUpdateChecksEnabled")(
+      function* (enabled) {
+        yield* Effect.annotateCurrentSpan({ enabled });
+        return yield* persist((settings) => setAutoUpdateChecksEnabled(settings, enabled));
+      },
+    ),
     setBackgroundNoticeShown: persist(setBackgroundNoticeShown).pipe(
       Effect.withSpan("desktop.settings.setBackgroundNoticeShown"),
     ),
@@ -688,6 +711,11 @@ export const layerTest = (initialSettings: DesktopSettings = DEFAULT_DESKTOP_SET
         setUpdateChannel: Effect.fn("DesktopAppSettings.setUpdateChannel")(function (channel) {
           return update((settings) => setUpdateChannel(settings, channel));
         }),
+        setAutoUpdateChecksEnabled: Effect.fn("DesktopAppSettings.setAutoUpdateChecksEnabled")(
+          function (enabled) {
+            return update((settings) => setAutoUpdateChecksEnabled(settings, enabled));
+          },
+        ),
         setWslBackendEnabled: Effect.fn("DesktopAppSettings.setWslBackendEnabled")(
           function (enabled) {
             return update((settings) => setWslBackendEnabled(settings, enabled));

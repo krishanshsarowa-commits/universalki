@@ -416,30 +416,63 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
-  // UniversalKi publishes no Linux update feed, so its AppImage keeps the version in its name.
-  it.effect("publishes no Linux update feed and keeps the version in AppImage names", () =>
-    Effect.gen(function* () {
-      for (const version of ["0.0.37", "0.0.38-nightly.20261026.3740"]) {
-        const config = yield* createBuildConfig(
+  // Linux publishes a GitHub update feed so AppImageUpdater replaces the installed AppImage in place.
+  it.effect(
+    "publishes a Linux GitHub update feed and uses versionless AppImage names for in-place updates",
+    () =>
+      Effect.gen(function* () {
+        const stable = yield* createBuildConfig(
           "linux",
           "AppImage",
-          version,
+          "0.30.0",
           false,
           false,
           undefined,
           undefined,
         );
-        assert.isNull(config.publish);
-        assert.isUndefined(config.appImage);
-        assert.equal(config.artifactName, "UniversalKi-${version}-${arch}.${ext}");
-      }
-    }).pipe(
-      Effect.provide(
-        ConfigProvider.layer(
-          ConfigProvider.fromEnv({ env: { GITHUB_REPOSITORY: "pingdotgg/t3code" } }),
+        assert.deepStrictEqual(stable.publish, [
+          {
+            provider: "github",
+            owner: "krishanshsarowa-commits",
+            repo: "universalki",
+            releaseType: "release",
+          },
+        ]);
+        assert.deepStrictEqual(stable.appImage, {
+          artifactName: "UniversalKi-${arch}.${ext}",
+        });
+
+        const nightly = yield* createBuildConfig(
+          "linux",
+          "AppImage",
+          "0.31.0-nightly.20261209.1",
+          false,
+          false,
+          undefined,
+          undefined,
+        );
+        assert.deepStrictEqual(nightly.publish, [
+          {
+            provider: "github",
+            owner: "krishanshsarowa-commits",
+            repo: "universalki",
+            releaseType: "prerelease",
+            channel: "nightly",
+          },
+        ]);
+        assert.deepStrictEqual(nightly.appImage, {
+          artifactName: "UniversalKi-Nightly-${arch}.${ext}",
+        });
+        assert.equal(stable.artifactName, "UniversalKi-${version}-${arch}.${ext}");
+      }).pipe(
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnv({
+              env: { GITHUB_REPOSITORY: "krishanshsarowa-commits/universalki" },
+            }),
+          ),
         ),
       ),
-    ),
   );
 
   // pnpm writes "set this to true or false" placeholders into allowBuilds when a
@@ -568,19 +601,29 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
   });
 
   it.effect(
-    "omits the GitHub update feed for unsigned Windows builds and keeps UniversalKi names in installer.nsh",
+    "publishes a SHA-512 GitHub update feed for unsigned Windows builds without publisherName and keeps UniversalKi names in installer.nsh",
     () =>
       Effect.gen(function* () {
         const unsignedWin = yield* createBuildConfig(
           "win",
           "nsis",
-          "0.29.0",
+          "0.30.0",
           false,
           false,
           undefined,
           undefined,
         );
-        assert.isNull(unsignedWin.publish);
+        assert.deepStrictEqual(unsignedWin.publish, [
+          {
+            provider: "github",
+            owner: "owner",
+            repo: "universalki",
+            releaseType: "release",
+          },
+        ]);
+        const winConfig = unsignedWin.win as Record<string, unknown>;
+        assert.isUndefined(winConfig.azureSignOptions);
+        assert.isUndefined(winConfig.signtoolOptions);
 
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;

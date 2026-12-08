@@ -1258,6 +1258,8 @@ export interface DesktopBridge {
     minimumVersion?: string,
   ) => Promise<DesktopUpdateState>;
   checkForUpdate: () => Promise<DesktopUpdateCheckResult>;
+  getAutoUpdateChecksEnabled?: () => Promise<boolean>;
+  setAutoUpdateChecksEnabled?: (enabled: boolean) => Promise<boolean>;
   downloadUpdate: () => Promise<DesktopUpdateActionResult>;
   /** With a version, installs only that downloaded build. */
   installUpdate: (expectedVersion?: string) => Promise<DesktopUpdateActionResult>;

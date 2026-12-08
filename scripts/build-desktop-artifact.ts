@@ -2944,10 +2944,11 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   const updateChannel = resolveDesktopUpdateChannel(version);
   // Missing publish config infers a GitHub feed from tokens; staging has no repository, so manifest generation would crash.
   buildConfig.publish = null;
-  if (platform !== "linux" && !isDesktopPreviewVersion(version)) {
-    // Unsigned Windows builds cannot pass Authenticode auto-update verification, so omit the GitHub feed.
-    const publishConfig =
-      platform === "win" && !signed ? undefined : yield* resolveGitHubPublishConfig(updateChannel);
+  if (!isDesktopPreviewVersion(version)) {
+    // Publish GitHub Releases update feeds for Linux (AppImage + .deb) and Windows
+    // (unsigned NSIS skips Authenticode when publisherName is omitted while still
+    // verifying SHA-512 over HTTPS from latest.yml).
+    const publishConfig = yield* resolveGitHubPublishConfig(updateChannel);
     if (publishConfig) {
       buildConfig.publish = [publishConfig];
     } else if (mockUpdates) {

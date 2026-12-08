@@ -20,6 +20,7 @@ import {
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsScreen } from "./components/SettingsScreen";
+import { AndroidUpdateRow } from "../../universal/AndroidUpdateRow";
 import { formatAppVersionLabel } from "../../universal/releaseInfo";
 import { isUniversalKiBuild } from "../../universal/universalBuild";
 
@@ -137,7 +138,9 @@ function AppSettingsSection() {
         target="SettingsOpenSourceLicenses"
       />
       {/* T3's legal pages on t3.codes cover T3's app, not UniversalKi. */}
-      {isUniversalKiBuild ? null : (
+      {isUniversalKiBuild ? (
+        <AndroidUpdateRow currentVersion={version} />
+      ) : (
         <SettingsRow icon="doc.text" label={gt`Legal`} fullScreenTarget="SettingsLegal" />
       )}
       {updateCheckAvailable ? (

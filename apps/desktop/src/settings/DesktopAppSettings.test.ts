@@ -242,6 +242,7 @@ describe("DesktopSettings", () => {
           tailscaleServePort: 443,
           updateChannel: "nightly",
           updateChannelConfiguredByUser: false,
+          autoUpdateChecksEnabled: true,
           wslBackendEnabled: false,
           wslOnly: false,
           wslDistro: null,
@@ -273,6 +274,7 @@ describe("DesktopSettings", () => {
           tailscaleServePort: 443,
           updateChannel: "latest",
           updateChannelConfiguredByUser: true,
+          autoUpdateChecksEnabled: true,
           wslBackendEnabled: false,
           wslOnly: false,
           wslDistro: null,
@@ -370,6 +372,11 @@ describe("DesktopSettings", () => {
         const reloaded = yield* settings.load;
         assert.isFalse(reloaded.keepRunningInBackground);
         assert.isTrue(reloaded.backgroundNoticeShown);
+
+        assert.isTrue(reloaded.autoUpdateChecksEnabled);
+        assert.isTrue((yield* settings.setAutoUpdateChecksEnabled(false)).changed);
+        assert.isFalse((yield* settings.setAutoUpdateChecksEnabled(false)).changed);
+        assert.isFalse((yield* settings.load).autoUpdateChecksEnabled);
       }),
     ),
   );

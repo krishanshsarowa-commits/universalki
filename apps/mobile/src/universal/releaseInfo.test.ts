@@ -2,7 +2,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   canCheckEnvironmentReleases,
+  checkUniversalKiAndroidUpdate,
+  compareAndroidSemver,
   desktopUpdateHint,
+  findNewerAndroidRelease,
   formatAppVersionLabel,
   outdatedServerGuidance,
 } from "./releaseInfo";
@@ -50,5 +53,70 @@ describe("UniversalKi release info", () => {
     ]);
     expect(T3_CODE_LICENSE_ENTRY.license).toBe("MIT");
     expect(NYX_THEME_LICENSE_ENTRY.license).toBe("MIT");
+  });
+
+  it("finds newer published android-v* releases on GitHub and ignores drafts/desktop tags", async () => {
+    expect(compareAndroidSemver("0.10.0", "0.9.1")).toBeGreaterThan(0);
+    expect(compareAndroidSemver("0.10.0", "0.10.0")).toBe(0);
+    expect(compareAndroidSemver("0.9.1", "0.10.0")).toBeLessThan(0);
+
+    const releases = [
+      {
+        tag_name: "v0.30.0",
+        html_url: "https://github.com/krishanshsarowa-commits/universalki/releases/tag/v0.30.0",
+        assets: [],
+      },
+      {
+        tag_name: "android-v0.11.0",
+        html_url:
+          "https://github.com/krishanshsarowa-commits/universalki/releases/tag/android-v0.11.0",
+        draft: true,
+        assets: [],
+      },
+      {
+        tag_name: "android-v0.10.1",
+        html_url:
+          "https://github.com/krishanshsarowa-commits/universalki/releases/tag/android-v0.10.1",
+        published_at: "2026-12-10T00:00:00Z",
+        assets: [
+          {
+            name: "UniversalKi-0.10.1-arm64.apk",
+            browser_download_url:
+              "https://github.com/krishanshsarowa-commits/universalki/releases/download/android-v0.10.1/UniversalKi-0.10.1-arm64.apk",
+          },
+        ],
+      },
+      {
+        tag_name: "android-v0.10.0",
+        html_url:
+          "https://github.com/krishanshsarowa-commits/universalki/releases/tag/android-v0.10.0",
+        assets: [],
+      },
+    ];
+
+    const found = findNewerAndroidRelease(releases, "0.10.0");
+    expect(found).toEqual({
+      version: "0.10.1",
+      tagName: "android-v0.10.1",
+      downloadUrl:
+        "https://github.com/krishanshsarowa-commits/universalki/releases/download/android-v0.10.1/UniversalKi-0.10.1-arm64.apk",
+      releasePageUrl:
+        "https://github.com/krishanshsarowa-commits/universalki/releases/tag/android-v0.10.1",
+      apkFileName: "UniversalKi-0.10.1-arm64.apk",
+      publishedAt: "2026-12-10T00:00:00Z",
+    });
+    expect(findNewerAndroidRelease(releases, "0.10.1")).toBeNull();
+
+    const checkAvailable = await checkUniversalKiAndroidUpdate(
+      "0.10.0",
+      async () => new Response(JSON.stringify(releases), { status: 200 }),
+    );
+    expect(checkAvailable.status).toBe("available");
+
+    const checkCurrent = await checkUniversalKiAndroidUpdate(
+      "0.10.1",
+      async () => new Response(JSON.stringify(releases), { status: 200 }),
+    );
+    expect(checkCurrent).toEqual({ status: "up-to-date", currentVersion: "0.10.1" });
   });
 });
