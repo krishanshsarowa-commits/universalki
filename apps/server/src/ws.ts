@@ -5,6 +5,7 @@ import * as UniversalApps from "./universal/UniversalApps.ts";
 import * as UniversalHandoffs from "./universal/UniversalHandoffs.ts";
 import * as UniversalInbox from "./universal/UniversalInbox.ts";
 import * as UniversalLocalUpdater from "./universal/UniversalLocalUpdater.ts";
+import * as UniversalRemoteTunnel from "./universal/UniversalRemoteTunnel.ts";
 import * as UniversalMemoryArchive from "./universal/UniversalMemoryArchive.ts";
 import * as UniversalMemoryReview from "./universal/UniversalMemoryReview.ts";
 import * as UniversalSetup from "./universal/UniversalSetup.ts";
@@ -414,7 +415,10 @@ const withLateConfigDiscovery = <E, R>(
   remoteOpenTargets: Pick<RemoteOpenTargets.RemoteOpenTargets["Service"], "resolveTargets">,
   directEndpoints: Pick<DirectEndpoints.DirectEndpoints["Service"], "resolve">,
   environmentLabel: Effect.Effect<string>,
-  options?: { readonly discoveryDeltas?: boolean },
+  options?: {
+    readonly discoveryDeltas?: boolean;
+    readonly tunnelDirectEndpointUpdates?: Stream.Stream<ReadonlyArray<ServerDirectEndpoint>>;
+  },
 ) => {
   const discoveryDeltas = options?.discoveryDeltas === true;
   // A settings change can rename the environment; its label rides along to the accumulator.
@@ -465,10 +469,12 @@ const withLateConfigDiscovery = <E, R>(
     Stream.map((targets) => ({ type: "remoteOpenTargetsResolved" as const, targets })),
   );
 
-  const lateDirectEndpoints = Stream.fromEffect(directEndpoints.resolve()).pipe(
-    Stream.catchCause(() => Stream.empty),
-    Stream.map((endpoints) => ({ type: "directEndpointsResolved" as const, endpoints })),
-  );
+  const lateDirectEndpoints = Stream.merge(
+    Stream.fromEffect(directEndpoints.resolve()).pipe(Stream.catchCause(() => Stream.empty)),
+    (options?.tunnelDirectEndpointUpdates ?? Stream.empty).pipe(
+      Stream.catchCause(() => Stream.empty),
+    ),
+  ).pipe(Stream.map((endpoints) => ({ type: "directEndpointsResolved" as const, endpoints })));
 
   return Stream.merge(
     labelledUpdates,
@@ -2041,6 +2047,7 @@ export const layerWsRpc = (
       const universalHandoffs = yield* UniversalHandoffs.UniversalHandoffs;
       const universalInbox = yield* UniversalInbox.UniversalInbox;
       const universalLocalUpdater = yield* UniversalLocalUpdater.UniversalLocalUpdater;
+      const universalRemoteTunnel = yield* UniversalRemoteTunnel.UniversalRemoteTunnel;
       const universalMemoryArchive = yield* UniversalMemoryArchive.UniversalMemoryArchive;
       const universalMemoryReview = yield* UniversalMemoryReview.UniversalMemoryReview;
       const universalSetup = yield* UniversalSetup.UniversalSetup;
@@ -4024,6 +4031,9 @@ export const layerWsRpc = (
         [WS_METHODS.universalUpdatesCancel]: () => universalLocalUpdater.cancel(),
         [WS_METHODS.universalUpdatesRollback]: () => universalLocalUpdater.rollback(),
         [WS_METHODS.universalUpdatesDismissOutcome]: () => universalLocalUpdater.dismissOutcome(),
+        [WS_METHODS.universalTunnelStatus]: () => universalRemoteTunnel.status(),
+        [WS_METHODS.universalTunnelSubscribe]: () => universalRemoteTunnel.subscribe(),
+        [WS_METHODS.universalTunnelConfigure]: (input) => universalRemoteTunnel.configure(input),
         [WS_METHODS.universalInboxSubscribe]: () => universalInbox.subscribe(),
         [WS_METHODS.universalInboxMarkSeen]: (input) => universalInbox.markSeen(input),
         [WS_METHODS.universalInboxStopRun]: (input) => universalInbox.stopRun(input),
@@ -4722,7 +4732,13 @@ export const layerWsRpc = (
                 { resolveTargets: () => remoteOpenTargets.resolveSettledTargets() },
                 { resolve: () => directDiscovery.settled },
                 serverEnvironment.getDescriptor.pipe(Effect.map((descriptor) => descriptor.label)),
-                { discoveryDeltas: input.discoveryDeltas === true },
+                {
+                  discoveryDeltas: input.discoveryDeltas === true,
+                  tunnelDirectEndpointUpdates: universalRemoteTunnel.activePublicUrlChanges.pipe(
+                    Stream.drop(1),
+                    Stream.mapEffect(() => directEndpoints.resolveAvailable()),
+                  ),
+                },
               );
               const events = Stream.concat(
                 rpcInitialItems([
@@ -4867,6 +4883,7 @@ export const layer = Layer.unwrap(
     const universalHandoffs = yield* UniversalHandoffs.UniversalHandoffs;
     const universalInbox = yield* UniversalInbox.UniversalInbox;
     const universalLocalUpdater = yield* UniversalLocalUpdater.UniversalLocalUpdater;
+    const universalRemoteTunnel = yield* UniversalRemoteTunnel.UniversalRemoteTunnel;
     const universalMemoryArchive = yield* UniversalMemoryArchive.UniversalMemoryArchive;
     const universalMemoryReview = yield* UniversalMemoryReview.UniversalMemoryReview;
     const universalSetup = yield* UniversalSetup.UniversalSetup;
@@ -4928,6 +4945,9 @@ export const layer = Layer.unwrap(
         const ackWindow = parseSocketAckWindow(
           url.value.searchParams.get(SOCKET_ACK_WINDOW_QUERY_PARAM),
         );
+        const trustedTunnelHost = UniversalRemoteTunnel.extractHostFromHttpsUrl(
+          yield* universalRemoteTunnel.activePublicUrl,
+        );
         const rpcWebSocketHttpEffect = yield* Effect.gen(function* () {
           const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
           yield* RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
@@ -4963,7 +4983,11 @@ export const layer = Layer.unwrap(
               serverBrowser,
               reportProfiles,
               readSettingsClient(url.value),
-              resolveSecretAnswerRoute(request, session.subject === "desktop-bootstrap"),
+              resolveSecretAnswerRoute(
+                request,
+                session.subject === "desktop-bootstrap",
+                trustedTunnelHost,
+              ),
             )
               .pipe(
                 Layer.provide(Layer.succeed(UniversalService.UniversalService, universalService)),
@@ -4985,6 +5009,10 @@ export const layer = Layer.unwrap(
                     Layer.succeed(
                       UniversalLocalUpdater.UniversalLocalUpdater,
                       universalLocalUpdater,
+                    ),
+                    Layer.succeed(
+                      UniversalRemoteTunnel.UniversalRemoteTunnel,
+                      universalRemoteTunnel,
                     ),
                     Layer.succeed(UniversalBotDesigner.UniversalBotDesigner, universalBotDesigner),
                     Layer.succeed(UniversalHandoffs.UniversalHandoffs, universalHandoffs),

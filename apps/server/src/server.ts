@@ -11,6 +11,7 @@ import * as UniversalApps from "./universal/UniversalApps.ts";
 import * as UniversalHandoffs from "./universal/UniversalHandoffs.ts";
 import * as UniversalInbox from "./universal/UniversalInbox.ts";
 import * as UniversalLocalUpdater from "./universal/UniversalLocalUpdater.ts";
+import * as UniversalRemoteTunnel from "./universal/UniversalRemoteTunnel.ts";
 import { initializeUniversalUpdateDrain } from "./universal/UniversalUpdateDrain.ts";
 import * as UniversalSetup from "./universal/UniversalSetup.ts";
 import * as UniversalSkillDrafts from "./universal/UniversalSkillDrafts.ts";
@@ -932,6 +933,10 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   ),
 );
 
+const layerUniversalRemoteTunnel = UniversalRemoteTunnel.layer.pipe(
+  Layer.provide(layerRelayClient),
+);
+
 const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(layerUsage),
   Layer.provideMerge(layerBackground),
@@ -944,7 +949,13 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(AnalyticsService.layer.pipe(Layer.provide(ManagedPolicy.layer))),
   Layer.provideMerge(ExternalLauncher.layer),
   Layer.provideMerge(RemoteOpenTargets.layer),
-  Layer.provideMerge(DirectEndpoints.layer.pipe(Layer.provide(layerServerEnvironment))),
+  Layer.provideMerge(layerUniversalRemoteTunnel),
+  Layer.provideMerge(
+    DirectEndpoints.layer.pipe(
+      Layer.provide(layerServerEnvironment),
+      Layer.provide(layerUniversalRemoteTunnel),
+    ),
+  ),
   Layer.provideMerge(ServerLifecycleEvents.layer),
   // GitVcsDriver.layer is memoized and some of its build sites live outside this file, so the
   // fetch interval goes in context here, before the first build captures it.

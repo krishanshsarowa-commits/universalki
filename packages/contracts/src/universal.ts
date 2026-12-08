@@ -1003,6 +1003,43 @@ export type UniversalUpdatesStartInput = typeof UniversalUpdatesStartInput.Type;
 export const UniversalUpdatesActionInput = Schema.Struct({});
 export type UniversalUpdatesActionInput = typeof UniversalUpdatesActionInput.Type;
 
+export const UniversalTunnelMode = Schema.Literals(["off", "quick", "named", "custom"]);
+export type UniversalTunnelMode = typeof UniversalTunnelMode.Type;
+
+export const UniversalTunnelPhase = Schema.Literals([
+  "off",
+  "installing",
+  "starting",
+  "running",
+  "stopping",
+  "error",
+]);
+export type UniversalTunnelPhase = typeof UniversalTunnelPhase.Type;
+
+export const UniversalRemoteTunnelStatus = Schema.Struct({
+  mode: UniversalTunnelMode,
+  phase: UniversalTunnelPhase,
+  publicUrl: Schema.NullOr(Schema.String),
+  configuredUrl: Schema.NullOr(Schema.String),
+  hasNamedToken: Schema.Boolean,
+  cloudflaredInstalled: Schema.Boolean,
+  cloudflaredVersion: Schema.NullOr(Schema.String),
+  installStage: Schema.NullOr(Schema.String),
+  message: Schema.NullOr(Schema.String),
+  updatedAt: Schema.String,
+});
+export type UniversalRemoteTunnelStatus = typeof UniversalRemoteTunnelStatus.Type;
+
+export const UniversalTunnelStatusInput = Schema.Struct({});
+export type UniversalTunnelStatusInput = typeof UniversalTunnelStatusInput.Type;
+
+export const UniversalTunnelConfigureInput = Schema.Struct({
+  mode: UniversalTunnelMode,
+  publicUrl: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(2000)))),
+  namedToken: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(4000)))),
+});
+export type UniversalTunnelConfigureInput = typeof UniversalTunnelConfigureInput.Type;
+
 export const UniversalPrepareResult = Schema.Struct({
   threadId: ThreadId,
   projectId: ProjectId,

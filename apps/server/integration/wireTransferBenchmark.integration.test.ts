@@ -151,6 +151,7 @@ import * as UniversalConversations from "../src/universal/UniversalConversations
 import * as UniversalHandoffs from "../src/universal/UniversalHandoffs.ts";
 import * as UniversalInbox from "../src/universal/UniversalInbox.ts";
 import * as UniversalLocalUpdater from "../src/universal/UniversalLocalUpdater.ts";
+import * as UniversalRemoteTunnel from "../src/universal/UniversalRemoteTunnel.ts";
 import * as UniversalMemoryArchive from "../src/universal/UniversalMemoryArchive.ts";
 import * as UniversalMemoryReview from "../src/universal/UniversalMemoryReview.ts";
 import * as UniversalService from "../src/universal/UniversalService.ts";
@@ -1449,6 +1450,10 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(UniversalHandoffs.UniversalHandoffs)({}),
         Layer.mock(UniversalInbox.UniversalInbox)({}),
         Layer.mock(UniversalLocalUpdater.UniversalLocalUpdater)({}),
+        Layer.mock(UniversalRemoteTunnel.UniversalRemoteTunnel)({
+          activePublicUrl: Effect.succeed(null),
+          activePublicUrlChanges: Stream.empty,
+        }),
         Layer.mock(UniversalMemoryArchive.UniversalMemoryArchive)({}),
         Layer.mock(UniversalMemoryReview.UniversalMemoryReview)({}),
         Layer.mock(UniversalSetup.UniversalSetup)({}),

@@ -45,6 +45,7 @@ import {
   displayAddress,
   formatCodeTimeLeft,
   groupPairingCode,
+  isUniversalTunnelEndpoint,
   newlyPairedPhone,
   pairingBaseUrl,
   phonePairingLabel,
@@ -53,6 +54,7 @@ import {
   PHONE_CODE_REFRESH_MS,
   PHONE_CODE_TTL_SECONDS,
 } from "./phonesSettings.logic";
+import { RemoteTunnelCard, useRemoteTunnelStatus } from "./RemoteTunnelCard";
 
 interface ShownCode {
   readonly id: string;
@@ -107,15 +109,22 @@ function PhonesPage({ environmentId }: { readonly environmentId: EnvironmentId }
 
   const [code, setCode] = useState<ShownCode | null>(null);
   const [pairingStartedAt, setPairingStartedAt] = useState<number | null>(null);
+  const [preferredQrRoute, setPreferredQrRoute] = useState<"home" | "away">("away");
   const [now, setNow] = useState(() => Date.now());
   const [confirmingNetwork, setConfirmingNetwork] = useState(false);
   const [turningOn, setTurningOn] = useState(false);
   const shownCodeId = useRef<string | null>(null);
 
+  const tunnel = useRemoteTunnelStatus(environmentId);
+  const activeTunnelUrl = tunnel?.phase === "running" ? tunnel.publicUrl : null;
   const exposure = networkAccess.data?.serverExposureState ?? null;
-  const routes = phoneRoutes(networkAccess.data?.advertisedEndpoints ?? []);
+  const routes = phoneRoutes(networkAccess.data?.advertisedEndpoints ?? [], activeTunnelUrl);
   const networkOn = exposure?.mode === "network-accessible";
-  const baseUrl = pairingBaseUrl(routes);
+  const canReachPc = networkOn || activeTunnelUrl !== null;
+  const baseUrl = pairingBaseUrl(
+    routes,
+    routes.away !== null && isUniversalTunnelEndpoint(routes.away) ? preferredQrRoute : "home",
+  );
   const event = accessChanges.data;
   const phones = phoneSessions(
     event?.type === "snapshot"
@@ -230,14 +239,19 @@ function PhonesPage({ environmentId }: { readonly environmentId: EnvironmentId }
         </div>
       ) : null}
 
+      <RemoteTunnelCard environmentId={environmentId} status={tunnel} canMaintain={canMaintain} />
+
       {exposure !== null && !networkOn ? (
         <section className="rounded-xl border border-border p-4">
           <h3 className="text-xs font-bold tracking-wider text-primary uppercase">
-            Phones can't reach this PC yet
+            {activeTunnelUrl
+              ? "Home Wi-Fi direct access is off (optional)"
+              : "Home Wi-Fi network access is off"}
           </h3>
           <p className="mt-2 text-sm">
-            Network access is off, so UniversalKi only answers on this PC. Turn it on to let phones
-            on your home Wi-Fi reach it. Only phones you pair can do anything.
+            {activeTunnelUrl
+              ? "Your phone can already reach this PC from anywhere through the HTTPS tunnel above. Turn on home Wi-Fi access too if you also want faster local LAN connections at home."
+              : "Turn on Access from anywhere above for instant pairing without restarting, or turn on home Wi-Fi network access below to let phones on your local Wi-Fi reach this PC directly."}
           </p>
           <div className="mt-3 flex items-center gap-3">
             <Button
@@ -279,7 +293,7 @@ function PhonesPage({ environmentId }: { readonly environmentId: EnvironmentId }
         </section>
       ) : null}
 
-      {networkOn && !showingCode ? (
+      {canReachPc && !showingCode ? (
         <section className="flex items-center justify-between gap-4 rounded-xl border border-border p-4">
           <div className="text-sm">
             <b>Pair a phone</b>
@@ -298,12 +312,35 @@ function PhonesPage({ environmentId }: { readonly environmentId: EnvironmentId }
         </section>
       ) : null}
 
-      {networkOn && showingCode && code !== null && baseUrl !== null ? (
+      {canReachPc && showingCode && code !== null && baseUrl !== null ? (
         <section className="flex gap-6 rounded-xl border border-primary/40 p-4">
           <div className="min-w-0 flex-1 space-y-3 text-sm">
             <h3 className="text-xs font-bold tracking-wider text-primary uppercase">
               Pair a phone
             </h3>
+            {routes.home !== null &&
+            routes.away !== null &&
+            isUniversalTunnelEndpoint(routes.away) ? (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="text-muted-foreground">QR address:</span>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant={preferredQrRoute === "away" ? "default" : "outline"}
+                  onClick={() => setPreferredQrRoute("away")}
+                >
+                  Anywhere (HTTPS Tunnel)
+                </Button>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant={preferredQrRoute === "home" ? "default" : "outline"}
+                  onClick={() => setPreferredQrRoute("home")}
+                >
+                  Home Wi-Fi (LAN)
+                </Button>
+              </div>
+            ) : null}
             <ol className="list-decimal space-y-1 pl-5">
               <li>
                 Open <b>UniversalKi</b> on the phone.
@@ -358,16 +395,14 @@ function PhonesPage({ environmentId }: { readonly environmentId: EnvironmentId }
         </section>
       ) : null}
 
-      {networkOn ? (
+      {canReachPc ? (
         <section className="space-y-1 rounded-xl border border-border p-4 text-sm">
           <div className="text-xs text-muted-foreground">This PC can be reached</div>
           <div className="flex items-center gap-2">
             <WifiIcon className="size-4" aria-hidden />
             <b className="font-medium">At home</b>
             <span className="text-muted-foreground">
-              {routes.home
-                ? displayAddress(routes.home.httpBaseUrl)
-                : "no home network address found"}
+              {routes.home ? displayAddress(routes.home.httpBaseUrl) : "home Wi-Fi access is off"}
             </span>
           </div>
           <div className="flex items-center gap-2">
@@ -375,10 +410,14 @@ function PhonesPage({ environmentId }: { readonly environmentId: EnvironmentId }
             <b className="font-medium">Away from home</b>
             <span className="text-muted-foreground">
               {routes.away ? (
-                `Tailscale, ${displayAddress(routes.away.httpBaseUrl)}`
+                isUniversalTunnelEndpoint(routes.away) ? (
+                  `HTTPS Tunnel, ${displayAddress(routes.away.httpBaseUrl)}`
+                ) : (
+                  `Tailscale, ${displayAddress(routes.away.httpBaseUrl)}`
+                )
               ) : (
                 <>
-                  Tailscale isn't running on this PC. Start it and sign in, or set up HTTPS in{" "}
+                  Turn on <b>Quick Tunnel</b> above (no Tailscale needed), or configure Tailscale in{" "}
                   <Link to="/settings/access" className="underline underline-offset-2">
                     Sharing &amp; access
                   </Link>

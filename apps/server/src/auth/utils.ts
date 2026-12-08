@@ -185,11 +185,26 @@ export function resolveClientIpAddress(
   return forwarded && NodeNet.isIP(forwarded) !== 0 ? forwarded : peer;
 }
 
+const normalizeForwardedHost = (raw: string | undefined): string | null => {
+  const first = raw?.split(",")[0]?.trim().toLowerCase();
+  if (!first) return null;
+  return first.replace(/:443$/, "");
+};
+
+const hasHttpsProxyProof = (request: HttpServerRequest.HttpServerRequest): boolean => {
+  if (request.headers["x-forwarded-proto"]?.split(",")[0]?.trim().toLowerCase() === "https") {
+    return true;
+  }
+  const cfVisitor = request.headers["cf-visitor"];
+  return typeof cfVisitor === "string" && /"scheme"\s*:\s*"https"/i.test(cfVisitor);
+};
+
 /** The decision belongs to this socket, never to a session's most recent address. */
 export function resolveSecretAnswerRoute(
   request: HttpServerRequest.HttpServerRequest,
   desktopBootstrap: boolean,
-): "local" | "tailscale" | "unavailable" {
+  trustedTunnelHost?: string | null,
+): "local" | "tailscale" | "tunnel" | "unavailable" {
   const peer = readRemoteAddressFromSource(request.source);
   if (!peer || !isLoopbackIpAddress(peer)) return "unavailable";
   const forwarded = request.headers["x-forwarded-for"];
@@ -215,6 +230,17 @@ export function resolveSecretAnswerRoute(
     normalizeNonEmptyString(request.headers["tailscale-user-login"])
   )
     return "tailscale";
+  // A local Cloudflare Tunnel or configured HTTPS reverse proxy reaches this server over loopback
+  // and presents the active tunnel hostname with TLS termination proof.
+  const expectedTunnelHost = normalizeForwardedHost(trustedTunnelHost ?? undefined);
+  const requestHost = normalizeForwardedHost(forwardedHost ?? request.headers.host);
+  if (
+    expectedTunnelHost !== null &&
+    requestHost === expectedTunnelHost &&
+    hasHttpsProxyProof(request)
+  ) {
+    return "tunnel";
+  }
   return "unavailable";
 }
 

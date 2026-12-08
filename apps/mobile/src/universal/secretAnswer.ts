@@ -3,7 +3,7 @@ import {
   connectionRoutes,
   entryWithRoutes,
   EnvironmentRegistry,
-  isTailscaleHttpsRoute,
+  isVerifiedHttpsRoute,
 } from "@t3tools/client-runtime/connection";
 import { answerSecretInTailnetSession } from "@t3tools/client-runtime/rpc";
 import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
@@ -14,7 +14,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import { connectionAtomRuntime } from "../connection/runtime";
 
 export const answerOnTailnet = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "answer secret request over Tailscale",
+  label: "answer secret request over verified HTTPS",
   tag: WS_METHODS.secretsAnswerRequest,
   concurrency: {
     mode: "singleFlight",
@@ -27,7 +27,7 @@ export const answerOnTailnet = createEnvironmentRpcCommand(connectionAtomRuntime
         const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
         const driver = yield* ConnectionDriver;
         const entry = (yield* SubscriptionRef.get(registry.entries)).get(environmentId);
-        const routes = entry ? connectionRoutes(entry).filter(isTailscaleHttpsRoute) : [];
+        const routes = entry ? connectionRoutes(entry).filter(isVerifiedHttpsRoute) : [];
         const rejected = new SecretRequestError({ reason: "insecure_transport" });
         if (!entry?.enabled || routes.length === 0) return yield* rejected;
         const { session } = yield* driver

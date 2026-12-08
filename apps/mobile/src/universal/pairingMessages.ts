@@ -8,7 +8,7 @@ export const PAIRING_SCAN_HINT = isUniversalKiBuild
 export const PAIRING_CODE_PLACEHOLDER = isUniversalKiBuild ? "XXXX XXXX XXXX" : "Pairing code";
 
 export const PAIRING_FORM_NOTE = isUniversalKiBuild
-  ? "For your PC at home or over Tailscale. Your PC keeps its own sign-ins and keys."
+  ? "For your PC at home or over HTTPS (Cloudflare Tunnel or Tailscale). Your PC keeps its own sign-ins and keys."
   : "For machines on your local network or tailnet. The machine keeps its own provider credentials.";
 
 export const REFUSED_PAIRING_CODE =

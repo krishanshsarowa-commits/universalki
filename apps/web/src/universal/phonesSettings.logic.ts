@@ -15,19 +15,34 @@ export function groupPairingCode(code: string): string {
 const isAvailable = (endpoint: AdvertisedEndpoint) => endpoint.status !== "unavailable";
 const isTailscale = (endpoint: AdvertisedEndpoint) =>
   endpoint.id.startsWith("tailscale-ip:") || endpoint.id.startsWith("tailscale-magicdns:");
+export const isUniversalTunnelEndpoint = (endpoint: AdvertisedEndpoint | null | undefined) =>
+  Boolean(endpoint?.id.startsWith("universal-tunnel:"));
 
 export interface PhoneRoutes {
   /** The PC's address on the home network. */
   readonly home: AdvertisedEndpoint | null;
-  /** The PC's Tailscale address, for away from home. */
+  /** The PC's remote address (Cloudflare/Custom HTTPS tunnel or Tailscale), for away from home. */
   readonly away: AdvertisedEndpoint | null;
 }
 
-export function phoneRoutes(endpoints: ReadonlyArray<AdvertisedEndpoint>): PhoneRoutes {
+export function phoneRoutes(
+  endpoints: ReadonlyArray<AdvertisedEndpoint>,
+  tunnelPublicUrl?: string | null,
+): PhoneRoutes {
   const available = endpoints.filter(isAvailable);
+  const tunnelEndpoint = tunnelPublicUrl
+    ? ({
+        id: `universal-tunnel:${tunnelPublicUrl}`,
+        label: "HTTPS Tunnel",
+        httpBaseUrl: tunnelPublicUrl,
+        reachability: "public",
+        status: "available",
+      } as unknown as AdvertisedEndpoint)
+    : null;
   return {
     home: available.find((endpoint) => endpoint.id.startsWith("desktop-lan:")) ?? null,
     away:
+      tunnelEndpoint ??
       available.find((endpoint) => endpoint.id.startsWith("tailscale-ip:")) ??
       available.find(isTailscale) ??
       null,
@@ -39,9 +54,14 @@ export function displayAddress(url: string): string {
   return url.replace(/\/$/, "");
 }
 
-/** The address the QR code carries: home first, since you pair standing next to the PC. */
-export function pairingBaseUrl(routes: PhoneRoutes): string | null {
-  return routes.home?.httpBaseUrl ?? routes.away?.httpBaseUrl ?? null;
+/** The address the QR code carries: prefers home Wi-Fi by default, or the requested route. */
+export function pairingBaseUrl(
+  routes: PhoneRoutes,
+  prefer: "home" | "away" = "home",
+): string | null {
+  return prefer === "away"
+    ? (routes.away?.httpBaseUrl ?? routes.home?.httpBaseUrl ?? null)
+    : (routes.home?.httpBaseUrl ?? routes.away?.httpBaseUrl ?? null);
 }
 
 /** Signed-in phones, connected ones first, then the most recently seen. */

@@ -175,6 +175,30 @@ export function isTailscaleHttpsRoute(route: ConnectionRoute): boolean {
   }
 }
 
+/**
+ * Any verified TLS route (Tailscale HTTPS, Cloudflare Tunnel, or custom HTTPS reverse proxy)
+ * authenticates the host and encrypts traffic end-to-end across any network, unlike plain HTTP LAN.
+ */
+export function isVerifiedHttpsRoute(route: ConnectionRoute): boolean {
+  if (isTailscaleHttpsRoute(route)) return true;
+  const profile = Option.getOrNull(route.profile);
+  if (route.target._tag !== "BearerConnectionTarget" || profile?._tag !== "BearerConnectionProfile")
+    return false;
+  try {
+    const http = new URL(profile.httpBaseUrl);
+    const ws = new URL(profile.wsBaseUrl);
+    return (
+      http.protocol === "https:" &&
+      ws.protocol === "wss:" &&
+      http.host === ws.host &&
+      !isLocalLoopbackHost(http.hostname) &&
+      !isPrivateNetworkHost(http.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** A loopback or LAN host answers within a few seconds or is not there. */
 export function isNearbyAddress(httpBaseUrl: string): boolean {
   try {

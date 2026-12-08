@@ -63,6 +63,20 @@ describe("Settings → Phones", () => {
     expect(pairingBaseUrl(routes)).toBeNull();
   });
 
+  it("prefers an active Cloudflare/HTTPS tunnel for away access and supports pairing over it without LAN", () => {
+    const withTunnel = phoneRoutes(
+      [endpoint("desktop-lan:192.168.1.10", "http://192.168.1.10:3773")],
+      "https://bright-star-42.trycloudflare.com",
+    );
+    expect(withTunnel.away?.httpBaseUrl).toBe("https://bright-star-42.trycloudflare.com");
+    expect(pairingBaseUrl(withTunnel, "home")).toBe("http://192.168.1.10:3773");
+    expect(pairingBaseUrl(withTunnel, "away")).toBe("https://bright-star-42.trycloudflare.com");
+
+    const tunnelOnly = phoneRoutes([], "https://bright-star-42.trycloudflare.com");
+    expect(tunnelOnly.home).toBeNull();
+    expect(pairingBaseUrl(tunnelOnly)).toBe("https://bright-star-42.trycloudflare.com");
+  });
+
   it("lists only phones, connected first, and not this PC's own window", () => {
     const phones = phoneSessions([
       session({ id: "old", lastConnectedAt: "2026-11-16T10:00:00.000Z" }),

@@ -83,6 +83,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.universalBotHandoffsSubscribe
   | typeof WS_METHODS.universalBotFactoryRequestsSubscribe
   | typeof WS_METHODS.universalUpdatesSubscribe
+  | typeof WS_METHODS.universalTunnelSubscribe
   | typeof WS_METHODS.workflowsSubscribe
   | typeof WS_METHODS.workflowsCounts
   | typeof WS_METHODS.serverGetStorageCleanupReport
@@ -279,7 +280,12 @@ export const answerSecretInTailnetSession = Effect.fn(
   const rejected = new SecretRequestError({ reason: "insecure_transport" });
   const config = yield* session.initialConfig.pipe(Effect.mapError(() => rejected));
   // Authorize this socket before sending the value. Older PCs omit the route.
-  if (config.secretRequestSecureRoute !== "tailscale") return yield* rejected;
+  if (
+    config.secretRequestSecureRoute !== "tailscale" &&
+    config.secretRequestSecureRoute !== "tunnel"
+  ) {
+    return yield* rejected;
+  }
   return yield* requestInSession(session, WS_METHODS.secretsAnswerRequest, input).pipe(
     Effect.mapError((error) =>
       error._tag === "SecretRequestError" || error._tag === "EnvironmentAuthorizationError"

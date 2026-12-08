@@ -19,6 +19,7 @@ import {
   insertRoute,
   entryWithRoutes,
   isTailscaleHttpsRoute,
+  isVerifiedHttpsRoute,
   mergeLearnedRoutes,
   routeKeepsItsHost,
   routesAfterRemoving,
@@ -85,6 +86,17 @@ describe("connection routes", () => {
         ),
       }),
     ).toBe(false);
+
+    // Verified HTTPS tunnels (Cloudflare Tunnel / custom HTTPS) also carry secrets over TLS,
+    // while plain HTTP LAN remains blocked.
+    expect(isVerifiedHttpsRoute(TAILNET)).toBe(true);
+    expect(isVerifiedHttpsRoute(direct("cf", "https://bright-star-42.trycloudflare.com/"))).toBe(
+      true,
+    );
+    expect(isVerifiedHttpsRoute(direct("custom", "https://pc.example.com/"))).toBe(true);
+    expect(isVerifiedHttpsRoute(LAN)).toBe(false);
+    expect(isVerifiedHttpsRoute(direct("lan-https", "https://192.168.1.10:3773/"))).toBe(false);
+    expect(isVerifiedHttpsRoute(direct("http-pub", "http://pc.example.com/"))).toBe(false);
   });
 
   it("knows which addresses reach the same machine on every network", () => {

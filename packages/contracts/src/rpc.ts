@@ -95,6 +95,9 @@ import {
   UniversalBotSkillsInput,
   UniversalBotSkillText,
   UniversalLocalUpdateStatus,
+  UniversalRemoteTunnelStatus,
+  UniversalTunnelConfigureInput,
+  UniversalTunnelStatusInput,
   UniversalUpdatesActionInput,
   UniversalUpdatesConfigureInput,
   UniversalUpdatesInstallHomeInput,
@@ -690,6 +693,9 @@ export const WS_METHODS = {
   universalUpdatesCancel: "universal.updates.cancel",
   universalUpdatesRollback: "universal.updates.rollback",
   universalUpdatesDismissOutcome: "universal.updates.dismissOutcome",
+  universalTunnelStatus: "universal.tunnel.status",
+  universalTunnelSubscribe: "universal.tunnel.subscribe",
+  universalTunnelConfigure: "universal.tunnel.configure",
   universalInboxSubscribe: "universal.inbox.subscribe",
   universalInboxMarkSeen: "universal.inbox.markSeen",
   universalInboxStopRun: "universal.inbox.stopRun",
@@ -3233,6 +3239,22 @@ const WsUniversalUpdatesDismissOutcomeRpc = Rpc.make(WS_METHODS.universalUpdates
   success: UniversalLocalUpdateStatus,
   error: universalBotError,
 });
+const WsUniversalTunnelStatusRpc = Rpc.make(WS_METHODS.universalTunnelStatus, {
+  payload: UniversalTunnelStatusInput,
+  success: UniversalRemoteTunnelStatus,
+  error: universalBotError,
+});
+const WsUniversalTunnelSubscribeRpc = Rpc.make(WS_METHODS.universalTunnelSubscribe, {
+  payload: UniversalTunnelStatusInput,
+  success: UniversalRemoteTunnelStatus,
+  error: universalBotError,
+  stream: true,
+});
+const WsUniversalTunnelConfigureRpc = Rpc.make(WS_METHODS.universalTunnelConfigure, {
+  payload: UniversalTunnelConfigureInput,
+  success: UniversalRemoteTunnelStatus,
+  error: universalBotError,
+});
 const WsUniversalListRpc = Rpc.make(WS_METHODS.universalList, {
   payload: UniversalListInput,
   success: Schema.Array(UniversalRecord),
@@ -3336,6 +3358,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsUniversalUpdatesCancelRpc,
   WsUniversalUpdatesRollbackRpc,
   WsUniversalUpdatesDismissOutcomeRpc,
+  WsUniversalTunnelStatusRpc,
+  WsUniversalTunnelSubscribeRpc,
+  WsUniversalTunnelConfigureRpc,
   WsUniversalBotRemoveThreadRpc,
   WsUniversalListRpc,
   WsUniversalRecordsSubscribeRpc,

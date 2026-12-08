@@ -26,6 +26,7 @@ import {
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "./ServerEnvironment.ts";
+import * as UniversalRemoteTunnel from "../universal/UniversalRemoteTunnel.ts";
 import {
   isLoopbackHost,
   isPrivateNetworkAddress,
@@ -178,6 +179,7 @@ export const make = Effect.gen(function* () {
   const platform = yield* HostProcess.Platform;
   const fileSystem = yield* FileSystem.FileSystem;
   const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
+  const remoteTunnel = yield* Effect.serviceOption(UniversalRemoteTunnel.UniversalRemoteTunnel);
   // Only the service default listens on every interface without being asked,
   // so only it checks once whether it runs in a cloud. The check starts now so
   // the first client does not wait for its timeout.
@@ -211,14 +213,28 @@ export const make = Effect.gen(function* () {
       ...(isolatedBridges === undefined ? {} : { isolatedBridges }),
     });
     const servedUrl = yield* Ref.get(servedEndpoint);
+    const tunnelUrl = Option.isSome(remoteTunnel)
+      ? yield* remoteTunnel.value.activePublicUrl
+      : null;
     // Order by interface capture time so a slower bridge check cannot regress a newer sample.
     const endpoints =
       latestBoundCapture !== null && captureSeq < latestBoundCapture.seq
         ? latestBoundCapture.endpoints
         : (latestBoundCapture = { seq: captureSeq, endpoints: bound }).endpoints;
-    return Option.isSome(servedUrl)
-      ? [...endpoints, { kind: "tailnet" as const, httpBaseUrl: servedUrl.value }]
-      : endpoints;
+    return [
+      ...endpoints,
+      ...(Option.isSome(servedUrl)
+        ? [{ kind: "tailnet" as const, httpBaseUrl: servedUrl.value }]
+        : []),
+      ...(tunnelUrl
+        ? [
+            {
+              kind: "tunnel" as const,
+              httpBaseUrl: tunnelUrl.endsWith("/") ? tunnelUrl : `${tunnelUrl}/`,
+            },
+          ]
+        : []),
+    ];
   });
 
   const resolve = Effect.gen(function* () {

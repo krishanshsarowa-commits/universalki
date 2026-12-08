@@ -295,7 +295,7 @@ function PendingSecretRequestForm(props: {
           />
           <Text className="flex-1 font-sans text-xs text-foreground-muted">
             {isUniversalKiBuild
-              ? `${gt`Sends to your PC only over Tailscale HTTPS.`} ${secretRequestPrivacyNote(item, m)}`
+              ? `${gt`Sends to your PC only over verified HTTPS (Cloudflare Tunnel or Tailscale).`} ${secretRequestPrivacyNote(item, m)}`
               : secretRequestPrivacyNote(item, m)}
           </Text>
         </View>

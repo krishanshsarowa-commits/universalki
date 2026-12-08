@@ -26,6 +26,46 @@ describe("secret answer transport", () => {
       expected,
     );
   });
+
+  it("authorizes secret answers arriving over loopback through the active HTTPS tunnel host", () => {
+    const tunnelHeaders = {
+      host: "bright-star-42.trycloudflare.com",
+      "x-forwarded-proto": "https",
+      "cf-visitor": '{"scheme":"https"}',
+    };
+    expect(
+      resolveSecretAnswerRoute(
+        { headers: tunnelHeaders, source: { remoteAddress: "127.0.0.1" } } as never,
+        false,
+        "bright-star-42.trycloudflare.com",
+      ),
+    ).toBe("tunnel");
+    // Wrong host, missing TLS proof, or non-loopback peer are rejected.
+    expect(
+      resolveSecretAnswerRoute(
+        { headers: tunnelHeaders, source: { remoteAddress: "127.0.0.1" } } as never,
+        false,
+        "other-host.trycloudflare.com",
+      ),
+    ).toBe("unavailable");
+    expect(
+      resolveSecretAnswerRoute(
+        {
+          headers: { host: "bright-star-42.trycloudflare.com" },
+          source: { remoteAddress: "127.0.0.1" },
+        } as never,
+        false,
+        "bright-star-42.trycloudflare.com",
+      ),
+    ).toBe("unavailable");
+    expect(
+      resolveSecretAnswerRoute(
+        { headers: tunnelHeaders, source: { remoteAddress: "192.168.1.20" } } as never,
+        false,
+        "bright-star-42.trycloudflare.com",
+      ),
+    ).toBe("unavailable");
+  });
 });
 
 describe("deriveAuthClientMetadata", () => {

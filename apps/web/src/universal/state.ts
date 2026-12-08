@@ -367,3 +367,19 @@ export const universalUpdatesDismissOutcome = createEnvironmentRpcCommand(connec
   label: "universal:updates-dismiss-outcome",
   tag: WS_METHODS.universalUpdatesDismissOutcome,
 });
+/** Live no-Tailscale remote HTTPS tunnel status (Cloudflare Tunnel / custom HTTPS). */
+export const universalTunnelLive = createEnvironmentRpcSubscriptionAtomFamily(
+  connectionAtomRuntime,
+  {
+    label: "universal:tunnel-live",
+    tag: WS_METHODS.universalTunnelSubscribe,
+  },
+);
+export const universalTunnelStatus = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "universal:tunnel-status",
+  tag: WS_METHODS.universalTunnelStatus,
+});
+export const universalTunnelConfigure = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "universal:tunnel-configure",
+  tag: WS_METHODS.universalTunnelConfigure,
+});

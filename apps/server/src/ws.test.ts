@@ -7,6 +7,7 @@ import * as UniversalApps from "./universal/UniversalApps.ts";
 import * as UniversalHandoffs from "./universal/UniversalHandoffs.ts";
 import * as UniversalInbox from "./universal/UniversalInbox.ts";
 import * as UniversalLocalUpdater from "./universal/UniversalLocalUpdater.ts";
+import * as UniversalRemoteTunnel from "./universal/UniversalRemoteTunnel.ts";
 import * as UniversalMemoryArchive from "./universal/UniversalMemoryArchive.ts";
 import * as UniversalMemoryReview from "./universal/UniversalMemoryReview.ts";
 import * as UniversalSetup from "./universal/UniversalSetup.ts";
@@ -1628,6 +1629,10 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(UniversalHandoffs.UniversalHandoffs)({}),
   Layer.mock(UniversalInbox.UniversalInbox)({}),
   Layer.mock(UniversalLocalUpdater.UniversalLocalUpdater)({}),
+  Layer.mock(UniversalRemoteTunnel.UniversalRemoteTunnel)({
+    activePublicUrl: Effect.succeed(null),
+    activePublicUrlChanges: Stream.empty,
+  }),
   Layer.mock(UniversalMemoryArchive.UniversalMemoryArchive)({}),
   Layer.mock(UniversalMemoryReview.UniversalMemoryReview)({}),
   Layer.mock(UniversalSetup.UniversalSetup)({}),
