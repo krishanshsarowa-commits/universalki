@@ -92,6 +92,7 @@ jobs:
           vp test run
           src/universal/UniversalSetup.test.ts
           src/universal/UniversalLocalUpdater.test.ts
+          src/universal/UniversalRemoteTunnel.test.ts
           src/universal/UniversalUpdateDrain.test.ts
           src/universal/workspace.test.ts
           src/universal/UniversalBots.test.ts
@@ -151,5 +152,6 @@ jobs:
         run: >-
           vp test run
           src/universal/UniversalSetup.test.ts
+          src/universal/UniversalRemoteTunnel.test.ts
           src/universal/UniversalUpdateDrain.test.ts
           src/universal/workspace.test.ts
