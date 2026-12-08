@@ -53,9 +53,7 @@ function NotificationModeRow({
             if (hasDesktopNotifications(value)) {
               if (typeof Notification === "undefined" || !window.isSecureContext) {
                 setPermissionMessage(
-                  gt(
-                    "Notifications need a supported browser over HTTPS, or the desktop app. Sound only is still available.",
-                  ),
+                  gt`Notifications need a supported browser over HTTPS, or the desktop app. Sound only is still available.`,
                 );
                 return;
               }
@@ -64,17 +62,13 @@ function NotificationModeRow({
               setRequesting(false);
               if (permission._tag === "Failure") {
                 setPermissionMessage(
-                  gt(
-                    "Notifications are unavailable in this browser. Sound only is still available.",
-                  ),
+                  gt`Notifications are unavailable in this browser. Sound only is still available.`,
                 );
                 return;
               }
               if (permission.value !== "granted") {
                 setPermissionMessage(
-                  gt(
-                    "Allow notifications in your browser or system settings, then choose this option again. Sound only is still available.",
-                  ),
+                  gt`Allow notifications in your browser or system settings, then choose this option again. Sound only is still available.`,
                 );
                 return;
               }

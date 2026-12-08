@@ -4,6 +4,7 @@ import {
   formatAttachmentSize,
 } from "@t3tools/client-runtime/state/attachments";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
+import { m } from "../i18n/messages";
 
 import type { ComposerFileAttachment } from "../composerDraftStore";
 import {
@@ -110,7 +111,7 @@ export function chatStartFileStatus(
   upload: AttachmentUploadState | undefined,
   sizeBytes: number,
 ): ChatStartFileStatus {
-  const size = formatAttachmentSize(sizeBytes);
+  const size = formatAttachmentSize(sizeBytes, m, "en");
   if (upload?.status === "ready") return { state: "ready", label: size };
   if (upload?.status === "failed") return { state: "failed", label: upload.reason };
   return {

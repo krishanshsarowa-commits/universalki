@@ -1,99 +1,24 @@
+import * as Workspace from "@t3tools/client-runtime/state/workspace";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
-import { isWorkspaceCatalogPending, type WorkspaceState } from "../../state/workspaceModel";
+import type { WorkspaceState } from "../../state/workspaceModel";
 import { isUniversalKiBuild } from "../../universal/universalBuild";
 
-export interface HomeEmptyState {
-  readonly title: string;
-  readonly detail: string;
-  readonly loading: boolean;
-  readonly showsAddEnvironment: boolean;
-}
+export type { HomeEmptyState } from "@t3tools/client-runtime/state/workspace";
 
 export function deriveHomeEmptyState(
   catalogState: WorkspaceState,
   projectCount: number,
   resolve: MessageResolver = m,
-): HomeEmptyState {
-  const emptyState = deriveEmptyState(catalogState, projectCount, resolve);
-  return {
-    ...emptyState,
-    showsAddEnvironment: !emptyState.loading && !catalogState.hasReadyEnvironment,
-  };
-}
-
-function deriveEmptyState(
-  catalogState: WorkspaceState,
-  projectCount: number,
-  resolve: MessageResolver,
-): Omit<HomeEmptyState, "showsAddEnvironment"> {
-  if (catalogState.isLoadingConnections) {
+): Workspace.HomeEmptyState {
+  if (isUniversalKiBuild && !catalogState.isLoadingConnections && !catalogState.hasConnections) {
     return {
-      title: resolve(msg("Loading environments")),
-      detail: resolve(msg("Checking saved environments on this device.")),
-      loading: true,
-    };
-  }
-
-  if (!catalogState.hasConnections) {
-    return {
-      title: isUniversalKiBuild
-        ? resolve(msg("No PC paired yet"))
-        : resolve(msg("No environments connected")),
-      detail: isUniversalKiBuild
-        ? resolve(msg("Pair with your PC to see its projects and start tasks."))
-        : resolve(msg("Add an environment to load projects and start coding sessions.")),
+      title: resolve(msg("No PC paired yet")),
+      detail: resolve(msg("Pair with your PC to see its projects and start tasks.")),
       loading: false,
+      showsAddEnvironment: !catalogState.hasReadyEnvironment,
     };
   }
-
-  if (
-    (catalogState.connectionState === "available" ||
-      catalogState.connectionState === "offline" ||
-      catalogState.connectionState === "error" ||
-      catalogState.connectionState === "unsupported") &&
-    !catalogState.hasLoadedShellSnapshot
-  ) {
-    return {
-      title:
-        catalogState.connectionState === "unsupported"
-          ? resolve(msg("Client not supported"))
-          : resolve(msg("Environment unavailable")),
-      detail:
-        catalogState.connectionError ??
-        resolve(
-          msg(
-            "The saved environment is offline. Check the URL or start the environment, then retry.",
-          ),
-        ),
-      loading: false,
-    };
-  }
-
-  if (isWorkspaceCatalogPending(catalogState)) {
-    return {
-      title: catalogState.hasReadyEnvironment
-        ? resolve(msg("Loading threads"))
-        : resolve(msg("Connecting to environment")),
-      detail: resolve(msg("Loading projects and threads from the saved environment.")),
-      loading: true,
-    };
-  }
-
-  if (projectCount === 0 && catalogState.hasLoadedShellSnapshot) {
-    return {
-      title: resolve(msg("No projects found")),
-      detail: resolve(msg("The connected environment did not report any projects.")),
-      loading: false,
-    };
-  }
-
-  return {
-    title: resolve(msg("No threads yet")),
-    detail: resolve(
-      msg("Create a task to start a new coding runtime in one of your connected projects."),
-    ),
-    loading: false,
-  };
+  return Workspace.deriveHomeEmptyState(catalogState, projectCount, resolve);
 }

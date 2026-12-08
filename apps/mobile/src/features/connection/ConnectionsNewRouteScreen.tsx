@@ -14,7 +14,7 @@ import {
 } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Linking, Pressable, StyleSheet, View } from "react-native";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -106,6 +106,14 @@ function PairingForm({
   const pairingConnectionError = pairingErrorMessage(submitError ?? autoConnect.error);
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const screenFocused = useIsFocused();
+  const mountedRef = useRef(true);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records unmount so a pairing that settles after this form is gone does not update or navigate
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const [scannerLocked, setScannerLocked] = useState(false);
   // A good scan parks the camera so it can't re-read the code over later edits.
   const [scanComplete, setScanComplete] = useState(false);
@@ -143,11 +151,11 @@ function PairingForm({
     }
     if (permission.canAskAgain) return;
     Dialog.alert(
-      gt("Camera access needed"),
-      gt("Camera access was denied for this app. Open Settings to enable it."),
+      gt`Camera access needed`,
+      gt`Camera access was denied for this app. Open Settings to enable it.`,
       [
-        { text: gt("Cancel"), style: "cancel" },
-        { text: gt("Open Settings"), onPress: () => void Linking.openSettings() },
+        { text: gt`Cancel`, style: "cancel" },
+        { text: gt`Open Settings`, onPress: () => void Linking.openSettings() },
       ],
     );
   };
@@ -170,10 +178,10 @@ function PairingForm({
     } catch (error) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       Dialog.alert(
-        gt("Invalid QR code"),
+        gt`Invalid QR code`,
         error instanceof Error
           ? (errorDisplayMessage(error, m) ?? error.message)
-          : gt("Scanned QR code was not recognized."),
+          : gt`Scanned QR code was not recognized.`,
       );
       setTimeout(() => {
         setScannerLocked(false);
@@ -188,8 +196,10 @@ function PairingForm({
     setIsSubmitting(true);
     onChangeConnectionPairingUrl(pairingUrl);
     const outcome = await onConnectPress(pairingUrl, routeFor);
+    if (!mountedRef.current) return;
     setIsSubmitting(false);
     setSubmitError(outcome.error);
+    if (!navigation.isFocused()) return;
     void Haptics.notificationAsync(
       outcome.ok
         ? Haptics.NotificationFeedbackType.Success
@@ -208,11 +218,11 @@ function PairingForm({
 
   return (
     <SettingsScreen
-      title={linked ? gt("Connect to {environment}", { environment: linked.label }) : PAIR_PC_LABEL}
+      title={linked ? gt`Connect to ${{ environment: linked.label }}` : PAIR_PC_LABEL}
       actions={[
         {
           accessibilityLabel: connecting
-            ? gt("Connecting", { $context: "connection status" })
+            ? gt({ context: "connection status" })`Connecting`
             : PAIR_PC_LABEL,
           loading: connecting,
           icon: "checkmark",
@@ -228,6 +238,7 @@ function PairingForm({
       <ScrollView
         nestedScrollEnabled
         contentInsetAdjustmentBehavior="automatic"
+        automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         className="flex-1"
@@ -258,7 +269,7 @@ function PairingForm({
               )}
             >
               <PairingInputRow
-                label={gt("Address")}
+                label={gt`Address`}
                 keyboardType="url"
                 placeholder="192.168.1.100:3773"
                 value={hostInput}
@@ -266,7 +277,7 @@ function PairingForm({
               />
               <View className="ml-4 border-t border-border-subtle" />
               <PairingInputRow
-                label={gt("Code", { $context: "pairing code field" })}
+                label={gt({ context: "pairing code field" })`Code`}
                 placeholder={PAIRING_CODE_PLACEHOLDER}
                 returnKeyType="go"
                 value={codeInput}
@@ -285,10 +296,7 @@ function PairingForm({
             >
               {pairingConnectionError ??
                 (linked
-                  ? gt(
-                      "Create a pairing code on {environment}, in its Settings → Sharing & access or with `universalki auth pairing create`, and enter it here.",
-                      { environment: linked.label },
-                    )
+                  ? gt`Create a pairing code on ${{ environment: linked.label }}, in its Settings → Sharing & access or with \`universalki auth pairing create\`, and enter it here.`
                   : PAIRING_FORM_NOTE)}
             </Text>
           </View>
@@ -315,7 +323,7 @@ function PairingScanCard(props: {
   return (
     <Pressable
       accessibilityRole={props.cameraActive ? undefined : "button"}
-      accessibilityLabel={props.cameraActive ? undefined : gt("Scan QR code")}
+      accessibilityLabel={props.cameraActive ? undefined : gt`Scan QR code`}
       disabled={props.cameraActive}
       onPress={props.onScanPress}
       className={cn(
@@ -418,8 +426,8 @@ function T3ConnectSection() {
         />
       ) : (
         <ListRow
-          label={gt("Sign in to {product}", { product: "T3 Connect" })}
-          description={gt("Reach your machines from anywhere, no network setup.")}
+          label={gt`Sign in to ${{ product: "T3 Connect" }}`}
+          description={gt`Reach your machines from anywhere, no network setup.`}
           disabled={!isLoaded}
           onPress={() => navigation.navigate("SettingsAuth")}
         />
@@ -448,6 +456,7 @@ function PairingInputRow({
         accessibilityLabel={label}
         autoCapitalize="none"
         autoCorrect={false}
+        lineBreakModeIOS="middle"
         textAlignVertical="center"
         className="min-h-[48px] flex-1 self-stretch rounded-none border-0 bg-transparent p-0 text-base leading-[23px]"
       />

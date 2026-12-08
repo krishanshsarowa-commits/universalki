@@ -8,7 +8,7 @@ import { EllipsisIcon, PlusIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { resolveSidebarThreadStatus } from "../../components/Sidebar.logic";
-import { ScheduledRelativeLabel } from "../../components/settings/ScheduledTasksSettings";
+import { ScheduledRelativeLabel } from "../../components/settings/ScheduledRelativeLabel";
 import { Button } from "../../components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { Switch } from "../../components/ui/switch";

@@ -306,26 +306,36 @@ const handlers = {
     );
   }),
   preview_act: McpToolAccess.actsAsCaller(({ action, ...input }) =>
-    action !== "type" && input.secretRef !== undefined
+    // The flat schema offers modifiers and secretRef to every action; decoding would silently drop them.
+    (action !== "type" && input.secretRef !== undefined
       ? Effect.fail(
           new OrchestratorMcpFailure({
             code: "invalid_request",
             message: "secretRef is only for type.",
           }),
         )
-      : decodeActInput[action](input).pipe(
-          Effect.mapError(
-            (cause) =>
-              new OrchestratorMcpFailure({ code: "invalid_request", message: cause.message }),
-          ),
-          Effect.flatMap((decoded) =>
-            invokeTargeted<object>(
-              action,
-              decoded,
-              "timeoutMs" in decoded ? decoded.timeoutMs : undefined,
+      : input.modifiers !== undefined && !("modifiers" in PreviewAutomationActInputs[action].fields)
+        ? Effect.fail(
+            new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: `${action} does not take modifiers; only press does.`,
+            }),
+          )
+        : decodeActInput[action](input).pipe(
+            Effect.mapError(
+              (cause) =>
+                new OrchestratorMcpFailure({ code: "invalid_request", message: cause.message }),
             ),
-          ),
+          )
+    ).pipe(
+      Effect.flatMap((decoded) =>
+        invokeTargeted<object>(
+          action,
+          decoded,
+          "timeoutMs" in decoded ? decoded.timeoutMs : undefined,
         ),
+      ),
+    ),
   ),
   preview_evaluate: McpToolAccess.actsAsCaller(({ tabId, ...input }) =>
     invoke<unknown>("evaluate", input, undefined, tabId).pipe(
@@ -373,7 +383,9 @@ const handlers = {
     invokeTargeted<PreviewAutomationWorkflowResult>("workflowStop", input ?? {}),
   ),
   preview_recording_start: McpToolAccess.actsAsCaller((input) =>
-    invokeTargeted<PreviewAutomationRecordingStatus>("recordingStart", input ?? {}),
+    invokeTargeted<PreviewAutomationRecordingStatus>("recordingStart", input ?? {}).pipe(
+      Effect.map((status) => ({ ...status, maxSizeBytes: PROVIDER_SEND_TURN_MAX_FILE_BYTES })),
+    ),
   ),
   preview_recording_stop: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {

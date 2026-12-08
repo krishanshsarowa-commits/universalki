@@ -173,7 +173,9 @@ describe("the page markers Orange Galaxy relies on", () => {
     if (name === "data-workspace-area") return new RegExp(`workspaceAreaProps\\(\\s*"${value}"`);
     // T3 labels a workspace area through workspaceAreaProps(name, order, label).
     if (name === "aria-label") {
-      return new RegExp(`aria-label=\\{?["']${value}["']|workspaceAreaProps\\([^)]*"${value}"\\)`);
+      return new RegExp(
+        `aria-label=\\{?["']${value}["']|workspaceAreaProps\\([^)]*(?:["']${value}["']|gt\`${value}\`)\\)`,
+      );
     }
     return new RegExp(`${name}=\\{?["']${value}["']`);
   }

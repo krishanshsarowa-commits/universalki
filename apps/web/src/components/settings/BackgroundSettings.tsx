@@ -22,16 +22,14 @@ export function BackgroundSettings() {
   }, [bridge]);
   if (!bridge || !state?.available) return null;
   return (
-    <SettingsSection id="background" title={gt("Background")}>
+    <SettingsSection id="background" title={gt`Background`}>
       <SettingsRow
         {...searchableSetting("keep-running-in-background")}
-        description={gt(
-          "Closing the window leaves the app running with a tray icon, so your bots and automations carry on. Ctrl+Q or the tray's Quit really quits.",
-        )}
+        description={gt`Closing the window leaves the app running with a tray icon, so your bots and automations carry on. Ctrl+Q or the tray's Quit really quits.`}
         control={
           <Switch
             checked={state.keepRunning}
-            aria-label={gt("Keep running when the window closes")}
+            aria-label={gt`Keep running when the window closes`}
             onCheckedChange={(enabled) => {
               void bridge.setKeepRunningInBackground(enabled).then(setState, () => undefined);
             }}
@@ -42,16 +40,14 @@ export function BackgroundSettings() {
         {...searchableSetting("start-at-login")}
         description={
           state.startAtLoginBlocked
-            ? gt("Another start-up entry already uses this name, so UniversalKi leaves it alone.")
-            : gt(
-                "Starts with your computer, with the tray icon and no window, so automations can run.",
-              )
+            ? gt`Another start-up entry already uses this name, so UniversalKi leaves it alone.`
+            : gt`Starts with your computer, with the tray icon and no window, so automations can run.`
         }
         control={
           <Switch
             checked={state.startAtLogin}
             disabled={!state.startAtLoginAvailable || state.startAtLoginBlocked}
-            aria-label={gt("Start at login")}
+            aria-label={gt`Start at login`}
             onCheckedChange={(enabled) => {
               void bridge.setStartAtLogin(enabled).then(setState, () => undefined);
             }}

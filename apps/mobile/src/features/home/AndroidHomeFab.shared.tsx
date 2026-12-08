@@ -2,12 +2,14 @@ import type { ReactNode } from "react";
 
 export function AndroidHomeFabLayout(props: {
   readonly onStartNewTask: () => void;
-  readonly children: ReactNode;
+  readonly children?: ReactNode;
   readonly sidebar?: boolean;
+  readonly paneWidth?: number;
   readonly disabled?: boolean;
   /** UniversalKi: the Bots tab shows "New bot" with a plus; Threads keeps "New thread". */
   readonly label?: string;
   readonly icon?: "compose" | "plus";
+  readonly reserveSafeAreaBottom?: boolean;
 }) {
   return <>{props.children}</>;
 }

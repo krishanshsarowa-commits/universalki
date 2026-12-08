@@ -79,9 +79,9 @@ function BrowserUnavailableScreen({ onClose }: { readonly onClose: () => void })
       style={{ paddingTop: contentTopInset, paddingBottom: insets.bottom }}
     >
       <SheetHeader
-        title={gt("Browser", { $context: "screen title" })}
+        title={gt({ context: "screen title" })`Browser`}
         onClose={onClose}
-        accessibilityLabel={gt("Close browser")}
+        accessibilityLabel={gt`Close browser`}
       />
     </View>
   );
@@ -197,9 +197,7 @@ function BrowserPreviewScreen({
                     android: "visibility",
                   }}
                   accessibilityLabel={
-                    pictureInPicture.active
-                      ? gt("Exit picture in picture")
-                      : gt("Picture in picture")
+                    pictureInPicture.active ? gt`Exit picture in picture` : gt`Picture in picture`
                   }
                   onPress={() => streamRef.current?.togglePictureInPicture()}
                 />
@@ -207,7 +205,7 @@ function BrowserPreviewScreen({
               {tabs.length > 1 ? (
                 <Menu
                   accessible
-                  accessibilityLabel={gt("Tabs", { $context: "browser tabs menu" })}
+                  accessibilityLabel={gt({ context: "browser tabs menu" })`Tabs`}
                   accessibilityRole="button"
                   actions={tabs.map((entry) => ({
                     id: entry.tabId,
@@ -219,7 +217,7 @@ function BrowserPreviewScreen({
                 >
                   <ControlPill
                     icon="square.on.square"
-                    accessibilityLabel={gt("Tabs", { $context: "browser tabs menu" })}
+                    accessibilityLabel={gt({ context: "browser tabs menu" })`Tabs`}
                   />
                 </Menu>
               ) : null}
@@ -260,16 +258,13 @@ function BrowserPreviewScreen({
           ) : loaded && owner !== null ? (
             <View className="flex-1 items-center justify-center gap-3 px-6">
               <AppText className="text-center text-base font-t3-medium text-foreground">
-                {gt("No open tabs in {title}", { title: owner.title })}
+                {gt`No open tabs in ${{ title: owner.title }}`}
               </AppText>
               <AppText className="text-center text-sm text-foreground-muted">
-                {gt(
-                  "Open a tab to sign into websites in {agent}'s persistent profile or watch it browse live.",
-                  { agent: owner.agentName },
-                )}
+                {gt`Open a tab to sign into websites in ${{ agent: owner.agentName }}'s persistent profile or watch it browse live.`}
               </AppText>
               <Button
-                label={openingTab ? gt("Opening…") : gt("Open browser tab")}
+                label={openingTab ? gt`Opening…` : gt`Open browser tab`}
                 tone="primary"
                 loading={openingTab}
                 onPress={() => void openFreshBotTab()}

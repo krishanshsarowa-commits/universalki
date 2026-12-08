@@ -89,7 +89,7 @@ export function MarkdownThreadLink(props: {
   const hostedAppUrl = universalHostedAppUrl();
   if (linked && linkedLabel !== undefined) {
     const knownTitle = props.label ?? written?.title ?? null;
-    const title = knownTitle ?? gt("Thread on {label}", { label: linkedLabel });
+    const title = knownTitle ?? gt`Thread on ${{ label: linkedLabel }}`;
     return (
       <SharedTooltipTrigger
         render={
@@ -116,7 +116,7 @@ export function MarkdownThreadLink(props: {
                 )}
               />
             }
-            aria-label={gt("Thread, {title}", { title })}
+            aria-label={gt`Thread, ${{ title }}`}
             data-markdown-copy={
               hostedAppUrl === null
                 ? title
@@ -127,7 +127,7 @@ export function MarkdownThreadLink(props: {
             <ContextChipLabel>{title}</ContextChipLabel>
           </ContextChip>
         }
-        label={gt("Read the thread on {label}", { label: linkedLabel })}
+        label={gt`Read the thread on ${{ label: linkedLabel }}`}
       />
     );
   }
@@ -136,7 +136,7 @@ export function MarkdownThreadLink(props: {
     return <UnresolvedChip label={props.label ?? unknown} tooltip={unknown} />;
   }
   const ref = resolved?.ref ?? writtenRef;
-  const title = resolved?.metadata.title.trim() || props.label || gt("Thread");
+  const title = resolved?.metadata.title.trim() || props.label || gt`Thread`;
   return (
     <ThreadContextChip
       record={{ ...ref, title }}

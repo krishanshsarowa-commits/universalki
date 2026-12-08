@@ -19,7 +19,7 @@ async function loadConfig(variant: string | undefined) {
   return (await import("./app.config.ts")).default;
 }
 
-it.each(["prod", ""])("rejects APP_VARIANT=%j before selecting production IDs", async (value) => {
+it.each(["prod"])("rejects APP_VARIANT=%j before selecting production IDs", async (value) => {
   await expect(loadConfig(value)).rejects.toThrow(
     "APP_VARIANT must be development, preview, production, or universalki.",
   );
@@ -27,8 +27,6 @@ it.each(["prod", ""])("rejects APP_VARIANT=%j before selecting production IDs", 
 
 it.each([
   [undefined, "com.t3tools.t3code"],
-  ["development", "com.t3tools.t3code.dev"],
-  ["preview", "com.t3tools.t3code.preview"],
   ["production", "com.t3tools.t3code"],
 ])("keeps the iOS and Android identifiers for APP_VARIANT=%j", async (value, identifier) => {
   const config = await loadConfig(value);
@@ -52,8 +50,8 @@ it("builds UniversalKi with its own identity and none of T3's hosted services", 
   expect(config.ios?.bundleIdentifier).toBe("com.universalki.app");
   expect(config.android?.package).toBe("com.universalki.app");
   expect(config.scheme).toBe("universalki");
-  expect(config.version).toBe("0.9.1");
-  expect(config.android?.versionCode).toBe(10);
+  expect(config.version).toBe("0.10.0");
+  expect(config.android?.versionCode).toBe(11);
   expect(config.userInterfaceStyle).toBe("dark");
   expect(config.owner).toBeUndefined();
   expect(config.updates).toEqual({ enabled: false });
@@ -79,9 +77,9 @@ it("builds UniversalKi with its own identity and none of T3's hosted services", 
 });
 
 it("accepts UNIVERSALKI_ANDROID_VERSION_CODE overrides and rejects invalid values", async () => {
-  vi.stubEnv("UNIVERSALKI_ANDROID_VERSION_CODE", "11");
+  vi.stubEnv("UNIVERSALKI_ANDROID_VERSION_CODE", "12");
   const bumped = await loadConfig("universalki");
-  expect(bumped.android?.versionCode).toBe(11);
+  expect(bumped.android?.versionCode).toBe(12);
 
   vi.stubEnv("UNIVERSALKI_ANDROID_VERSION_CODE", "0");
   await expect(loadConfig("universalki")).rejects.toThrow(

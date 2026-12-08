@@ -4,7 +4,7 @@ import { botIdOfProject } from "@t3tools/shared/universal/chatWorkspace";
 import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
 
-import { ScheduledRelativeLabel } from "../../components/settings/ScheduledTasksSettings";
+import { ScheduledRelativeLabel } from "../../components/settings/ScheduledRelativeLabel";
 import { Button } from "../../components/ui/button";
 import { Switch } from "../../components/ui/switch";
 import { toastManager } from "../../components/ui/toast";

@@ -9,20 +9,17 @@ import { APP_NAME, isUniversalKiBuild } from "../universal/universalBuild";
 
 const appVariant = Constants.expoConfig?.extra?.appVariant;
 const DEFAULT_STAGE_LABEL =
-  appVariant === "universalki"
-    ? null
-    : appVariant === "development"
-      ? msg("Dev", { $context: "app release stage badge" })
-      : appVariant === "preview"
-        ? msg("Preview", { $context: "app release stage badge" })
-        : msg("Beta", { $context: "app release stage badge" });
+  appVariant === "development"
+    ? msg({ context: "app release stage badge" })`Dev`
+    : appVariant === "preview"
+      ? msg({ context: "app release stage badge" })`Preview`
+      : null;
 
 export function BrandMark(props: { readonly compact?: boolean; readonly stageLabel?: string }) {
   const m = useMessages();
   const compact = props.compact ?? false;
   const iconSize = compact ? 32 : 44;
-  const stageLabel =
-    props.stageLabel ?? (DEFAULT_STAGE_LABEL === null ? null : m(DEFAULT_STAGE_LABEL));
+  const stageLabel = props.stageLabel ?? (DEFAULT_STAGE_LABEL ? m(DEFAULT_STAGE_LABEL) : null);
 
   return (
     <View className="flex-row items-center gap-3">
