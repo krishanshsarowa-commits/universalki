@@ -962,11 +962,9 @@ export function ServerBrowserSurface(props: {
           />
           <span className="truncate">
             {control?.controller === "you"
-              ? gt("You have control · Click, scroll & type directly")
+              ? gt`You have control · Click, scroll & type directly`
               : agentName && control?.canOperate && control.controller === "agent"
-                ? gt("{agent} is driving · Click Take control to sign in or interact", {
-                    agent: agentName,
-                  })
+                ? gt`${{ agent: agentName }} is driving · Click Take control to sign in or interact`
                 : previewStreamControlLabel(control, resolve)}
           </span>
         </span>
@@ -981,7 +979,7 @@ export function ServerBrowserSurface(props: {
           >
             {control.controller === "you" ? (
               agentName ? (
-                gt("Hand back to {agent}", { agent: agentName })
+                gt`Hand back to ${{ agent: agentName }}`
               ) : (
                 <T>Release control</T>
               )

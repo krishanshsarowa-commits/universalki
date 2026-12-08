@@ -97,10 +97,8 @@ export function NotificationSettings() {
   return (
     <NotificationModeRow
       searchId="thread-notifications"
-      label={gt("Thread notifications")}
-      description={gt(
-        "System alerts when a Build thread finishes, fails, or needs input or approval. Applies to this device while UniversalKi is open.",
-      )}
+      label={gt`Thread notifications`}
+      description={gt`System alerts when a Build thread finishes, fails, or needs input or approval. Applies to this device while UniversalKi is open.`}
       settingKey="notificationMode"
     />
   );
@@ -111,10 +109,8 @@ export function BotNotificationSettings() {
   return (
     <NotificationModeRow
       searchId="bot-notifications"
-      label={gt("Bot notifications")}
-      description={gt(
-        "System alerts when a bot finishes or needs you, even with the window closed. Each bot can turn this off in its Bot settings.",
-      )}
+      label={gt`Bot notifications`}
+      description={gt`System alerts when a bot finishes or needs you, even with the window closed. Each bot can turn this off in its Bot settings.`}
       settingKey="botNotificationMode"
     />
   );

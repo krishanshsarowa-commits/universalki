@@ -1850,7 +1850,7 @@ function OpenCommandPaletteDialog(props: {
     actionItems.push({
       kind: "action",
       value: `action:universal:${mode.id}`,
-      title: m(msg("Open {mode}", { mode: mode.label })),
+      title: m(msg`Open ${{ mode: mode.label }}`),
       searchTerms: ["UniversalKi", mode.label, mode.id],
       icon: <mode.icon className={ITEM_ICON_CLASS} />,
       run: async () => {

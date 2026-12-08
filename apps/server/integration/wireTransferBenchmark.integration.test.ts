@@ -143,6 +143,20 @@ import * as PeerClientPairing from "../src/peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "../src/peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../src/peer/PeerLinks.ts";
 import * as PeerThreadRelay from "../src/peer/PeerThreadRelay.ts";
+import * as UniversalApps from "../src/universal/UniversalApps.ts";
+import * as UniversalBotDesigner from "../src/universal/UniversalBotDesigner.ts";
+import * as UniversalBots from "../src/universal/UniversalBots.ts";
+import * as UniversalChannels from "../src/universal/UniversalChannels.ts";
+import * as UniversalConversations from "../src/universal/UniversalConversations.ts";
+import * as UniversalHandoffs from "../src/universal/UniversalHandoffs.ts";
+import * as UniversalInbox from "../src/universal/UniversalInbox.ts";
+import * as UniversalLocalUpdater from "../src/universal/UniversalLocalUpdater.ts";
+import * as UniversalMemoryArchive from "../src/universal/UniversalMemoryArchive.ts";
+import * as UniversalMemoryReview from "../src/universal/UniversalMemoryReview.ts";
+import * as UniversalService from "../src/universal/UniversalService.ts";
+import * as UniversalSetup from "../src/universal/UniversalSetup.ts";
+import * as UniversalSkillDrafts from "../src/universal/UniversalSkillDrafts.ts";
+import * as UniversalStore from "../src/universal/UniversalStore.ts";
 import * as ThreadHandoff from "../src/peer/handoff/ThreadHandoff.ts";
 import * as DatabaseStorage from "../src/persistence/DatabaseStorage.ts";
 import * as OrchestrationEventStore from "../src/persistence/OrchestrationEventStore.ts";
@@ -1425,6 +1439,20 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         ProviderInstallationGate.layer,
         FetchHttpClient.layer,
         FeatureFlags.layerTest(),
+        Layer.mock(UniversalService.UniversalService)({}),
+        Layer.mock(UniversalStore.UniversalStore)({}),
+        Layer.mock(UniversalConversations.UniversalConversations)({}),
+        Layer.mock(UniversalBots.UniversalBots)({}),
+        Layer.mock(UniversalBotDesigner.UniversalBotDesigner)({}),
+        Layer.mock(UniversalChannels.UniversalChannels)({}),
+        Layer.mock(UniversalApps.UniversalApps)({}),
+        Layer.mock(UniversalHandoffs.UniversalHandoffs)({}),
+        Layer.mock(UniversalInbox.UniversalInbox)({}),
+        Layer.mock(UniversalLocalUpdater.UniversalLocalUpdater)({}),
+        Layer.mock(UniversalMemoryArchive.UniversalMemoryArchive)({}),
+        Layer.mock(UniversalMemoryReview.UniversalMemoryReview)({}),
+        Layer.mock(UniversalSetup.UniversalSetup)({}),
+        Layer.mock(UniversalSkillDrafts.UniversalSkillDrafts)({}),
       );
 
       const layerAllServices = Layer.mergeAll(

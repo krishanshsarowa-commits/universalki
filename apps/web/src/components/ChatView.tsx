@@ -4282,7 +4282,7 @@ export default function ChatView(props: ChatViewProps) {
                             ) : null}
                             {showChannelThreadNote && activeChannelId ? (
                               <ChannelThreadNote
-                                name={activeBot?.name ?? gt("This bot")}
+                                name={activeBot?.name ?? gt`This bot`}
                                 channelId={activeChannelId}
                               />
                             ) : null}

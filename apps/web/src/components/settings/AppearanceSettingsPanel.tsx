@@ -180,15 +180,13 @@ export function AppearanceSettingsPanel() {
       <SettingsSection id="appearance-interface" title={gt`Interface`}>
         <SettingsRow
           id="universal-theme-motion"
-          title={gt("Home background motion")}
-          description={gt(
-            "Animate UNI backgrounds on section home pages. Reduced motion and data-saving preferences take priority.",
-          )}
+          title={gt`Home background motion`}
+          description={gt`Animate UNI backgrounds on section home pages. Reduced motion and data-saving preferences take priority.`}
           control={
             <Switch
               checked={themeMotion}
               onCheckedChange={setThemeMotion}
-              aria-label={gt("Home background motion")}
+              aria-label={gt`Home background motion`}
             />
           }
         />

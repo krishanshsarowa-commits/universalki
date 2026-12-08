@@ -881,6 +881,7 @@ export function resolveWindowTitleThreadStatus(
 }
 
 export { resolveProjectFolderDot as resolveSidebarFolderDot } from "@t3tools/client-runtime/state/thread-list";
+export { resolveThreadListStatus as resolveSidebarThreadStatus } from "@t3tools/client-runtime/state/thread-status";
 
 /**
  * Keys the old per-project sidebar saved folder open state under, most

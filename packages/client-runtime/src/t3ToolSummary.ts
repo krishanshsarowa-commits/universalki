@@ -2608,44 +2608,56 @@ export function summarizeT3ToolCalls(
       const count = selected.length;
       label = done
         ? resolve(
-            msg("{count, plural, one {Handed off to a bot} other {Handed off to {count} bots}}", {
-              count,
-            }),
+            msg`${plural(
+              { count },
+              {
+                one: part`Handed off to a bot`,
+                other: part`Handed off to ${{ count }} bots`,
+              },
+            )}`,
           )
         : resolve(
-            msg(
-              "{count, plural, one {Tried to hand off to a bot} other {Tried to hand off to {count} bots}}",
+            msg`${plural(
               { count },
-            ),
+              {
+                one: part`Tried to hand off to a bot`,
+                other: part`Tried to hand off to ${{ count }} bots`,
+              },
+            )}`,
           );
       break;
     }
     case "bot-design-guide": {
       label = done
-        ? resolve(msg("Read bot design guide"))
-        : resolve(msg("Tried to read bot design guide"));
+        ? resolve(msg`Read bot design guide`)
+        : resolve(msg`Tried to read bot design guide`);
       break;
     }
     case "bot-create": {
       const count = selected.length;
       label = done
         ? resolve(
-            msg("{count, plural, one {Proposed a new bot} other {Proposed {count} new bots}}", {
-              count,
-            }),
+            msg`${plural(
+              { count },
+              {
+                one: part`Proposed a new bot`,
+                other: part`Proposed ${{ count }} new bots`,
+              },
+            )}`,
           )
         : resolve(
-            msg(
-              "{count, plural, one {Tried to propose a new bot} other {Tried to propose {count} new bots}}",
+            msg`${plural(
               { count },
-            ),
+              {
+                one: part`Tried to propose a new bot`,
+                other: part`Tried to propose ${{ count }} new bots`,
+              },
+            )}`,
           );
       break;
     }
     case "fleet-inspect": {
-      label = done
-        ? resolve(msg("Inspected bot fleet"))
-        : resolve(msg("Tried to inspect bot fleet"));
+      label = done ? resolve(msg`Inspected bot fleet`) : resolve(msg`Tried to inspect bot fleet`);
       break;
     }
   }
