@@ -137,7 +137,8 @@ jobs:
           path: |
             release-linux/*.AppImage
             release-linux/*.deb
-            release-linux/*.yml
+            release-linux/latest*.yml
+            release-linux/nightly*.yml
           if-no-files-found: error
           compression-level: 0
 
@@ -251,7 +252,8 @@ jobs:
           path: |
             release-win/*.exe
             release-win/*.exe.blockmap
-            release-win/*.yml
+            release-win/latest*.yml
+            release-win/nightly*.yml
           if-no-files-found: error
           compression-level: 0
 
@@ -327,7 +329,8 @@ jobs:
             release-assets/*.deb
             release-assets/*.exe
             release-assets/*.exe.blockmap
-            release-assets/*.yml
+            release-assets/latest*.yml
+            release-assets/nightly*.yml
             release-assets/SHA256SUMS.txt
           )
           if gh release view "$TAG" >/dev/null 2>&1; then
